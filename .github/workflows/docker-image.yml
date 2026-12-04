@@ -1,73 +1,51 @@
-name: Build Docker image
+name: Build Docker images
 
 on:
   push:
-    branches:
-      - "main"
-    tags:
-      - "v*"
+    branches: ["main"]
+    tags: ["v*"]
   pull_request:
-    branches:
-      - "main"
+    branches: ["main"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-env:
-  IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/t3-back
-
 jobs:
-  prepare:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [back, front]
+    env:
+      PUSH: ${{ github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
     steps:
-      - name: Set outputs
-        id: set-outputs
-        run: |
-          echo "::set-output name=image::${{ env.IMAGE_NAME }}"
-          echo "::set-output name=push::${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}"
-      - name: Docker meta
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/metadata-action@v5
         id: meta
-        uses: docker/metadata-action@v4
         with:
-          images: ${{ steps.set-outputs.outputs.image }}
+          images: ghcr.io/${{ github.repository_owner }}/t3-${{ matrix.app }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
             type=semver,pattern={{version}}
-    outputs:
-      image: ${{ steps.set-outputs.outputs.image }}
-      push: ${{ steps.set-outputs.outputs.push }}
-      meta-version: ${{ steps.meta.outputs.version }}
-      meta-labels: ${{ steps.meta.outputs.labels }}
-      meta-json: ${{ steps.meta.outputs.json }}
-
-  build:
-    needs: prepare
-    runs-on: ubuntu-latest
-    steps:
-      -
-        name: Checkout
-        uses: actions/checkout@v3
-      -
-        name: Set up QEMU
-        uses: docker/setup-qemu-action@v2
-      -
-        name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v2
-      -
-        name: Login to GitHub Container Registry
-        if: needs.prepare.outputs.push == 'true'
-        uses: docker/login-action@v2
+            type=sha,prefix=sha-
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push
-        id: build
-        uses: docker/build-push-action@v4
+      - uses: docker/build-push-action@v6
         with:
-          labels: ${{ needs.prepare.outputs.meta-labels }}
-          outputs: type=image,name=${{ needs.prepare.outputs.image }},push=${{ needs.prepare.outputs.push }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          context: ${{ matrix.app }}
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: MAPBOX_ACCESS_TOKEN=${{ secrets.MAPBOX_ACCESS_TOKEN }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
