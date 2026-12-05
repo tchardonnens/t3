@@ -13,11 +13,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -35,41 +37,138 @@ var (
 	spaces     = regexp.MustCompile(`[\s\x{00a0}]+`)
 	cityInAddr = regexp.MustCompile(`\b\d{5}\s+([^,]+)`)
 	museofile  = regexp.MustCompile(`M\d{4}`)
+	officialID = regexp.MustCompile(`PA\d{8}|M\d{4}`) // Mérimée or Muséofile
 	regions    = map[string]string{"Grand-Est": "Grand Est", "Pays-de-la-Loire": "Pays de la Loire"}
 )
 
 func main() {
-	out := flag.String("o", "t3.db", "sqlite file to write")
+	out := flag.String("o", "t3.db", "sqlite file to update")
 	flag.Parse()
 
 	visitors := attendance(fetch(attendanceURL))
-	places := fetch(placesURL)
+	photos := wikidataPhotos()
 	var sites []models.Site
-	for _, r := range places {
-		if s, ok := toSite(r, visitors); ok {
+	for _, r := range fetch(placesURL) {
+		if s, ok := toSite(r, visitors, photos); ok {
 			sites = append(sites, s)
 		}
 	}
 
-	tmp := *out + ".tmp"
+	tmp := *out + ".new"
 	os.Remove(tmp)
 	db, err := gorm.Open(sqlite.Open(tmp), &gorm.Config{})
 	check(err)
 	check(db.AutoMigrate(&models.Site{}))
 	check(db.CreateInBatches(sites, 500).Error)
-	sqlDB, _ := db.DB()
-	sqlDB.Close()
-	check(os.Rename(tmp, *out))
+	closeDB(db)
+	check(replace(*out, tmp, len(sites)))
 
-	count := map[string]int{}
+	count, withImage := map[string]int{}, 0
 	for _, s := range sites {
 		count[s.Type]++
+		if s.Image != "" {
+			withImage++
+		}
 	}
-	log.Printf("wrote %d sites to %s: %v", len(sites), *out, count)
+	log.Printf("%s now holds %d sites (%d with a photo): %v", *out, len(sites), withImage, count)
+}
+
+// replace swaps the rows of `out` for those of `tmp` in one transaction, so the running API
+// switches from the old data to the new without a restart. A first run just moves the file.
+func replace(out, tmp string, n int) error {
+	if _, err := os.Stat(out); os.IsNotExist(err) {
+		return os.Rename(tmp, out)
+	}
+	db, err := gorm.Open(sqlite.Open(out+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"), &gorm.Config{})
+	if err != nil {
+		return err
+	}
+	defer closeDB(db)
+	if err := db.AutoMigrate(&models.Site{}); err != nil {
+		return err
+	}
+	var current int64
+	db.Model(&models.Site{}).Count(&current)
+	if n < int(current)*9/10 {
+		return fmt.Errorf("refusing to replace %d sites with %d: the source looks incomplete", current, n)
+	}
+	cols := `id, name, lat, lng, type, postcode, region, department, city, street, website, description, image, image_credit, visitors`
+	if err := db.Exec("ATTACH DATABASE ? AS fresh", tmp).Error; err != nil {
+		return err
+	}
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("DELETE FROM sites").Error; err != nil {
+			return err
+		}
+		return tx.Exec("INSERT INTO sites (" + cols + ") SELECT " + cols + " FROM fresh.sites").Error
+	})
+	db.Exec("DETACH DATABASE fresh")
+	if err != nil {
+		return err
+	}
+	return os.Remove(tmp)
+}
+
+// sparql runs a Wikidata query, trying again once after a rate limit or a timeout.
+func sparql(query string) (*http.Response, error) {
+	for attempt := 0; ; attempt++ {
+		req, _ := http.NewRequest("GET", "https://query.wikidata.org/sparql?query="+url.QueryEscape(query), nil)
+		req.Header.Set("Accept", "application/sparql-results+json")
+		req.Header.Set("User-Agent", "t3-importer/1.0 (https://github.com/tchardonnens/t3)")
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil && resp.StatusCode == 200 {
+			return resp, nil
+		}
+		if err == nil {
+			resp.Body.Close()
+			err = fmt.Errorf("HTTP %s", resp.Status)
+		}
+		if attempt == 1 {
+			return nil, err
+		}
+		log.Printf("wikidata: %v, retrying in a minute", err)
+		time.Sleep(time.Minute)
+	}
+}
+
+func closeDB(db *gorm.DB) {
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.Close()
+	}
+}
+
+// wikidataPhotos maps Mérimée (monuments) and Muséofile (museums) ids to a Wikimedia Commons photo.
+// Photos are a bonus: if Wikidata is down, the import goes on without them.
+func wikidataPhotos() map[string]string {
+	photos := map[string]string{}
+	for _, prop := range []string{"P380", "P539"} {
+		resp, err := sparql("SELECT ?id ?img WHERE { ?item wdt:" + prop + " ?id; wdt:P18 ?img }")
+		if err != nil {
+			log.Printf("wikidata %s: skipped (%v)", prop, err)
+			continue
+		}
+		var body struct {
+			Results struct {
+				Bindings []struct{ Id, Img struct{ Value string } }
+			}
+		}
+		err = json.NewDecoder(resp.Body).Decode(&body)
+		resp.Body.Close()
+		if err != nil {
+			log.Printf("wikidata %s: skipped (%v)", prop, err)
+			continue
+		}
+		for _, b := range body.Results.Bindings {
+			if _, ok := photos[b.Id.Value]; !ok {
+				photos[b.Id.Value] = strings.Replace(b.Img.Value, "http://", "https://", 1) + "?width=800"
+			}
+		}
+	}
+	return photos
 }
 
 // toSite keeps open places of the four kinds T3 plans trips around. The first matching kind wins.
-func toSite(r map[string]string, visitors map[string]int) (models.Site, bool) {
+func toSite(r map[string]string, visitors map[string]int, photos map[string]string) (models.Site, bool) {
 	labels, subdomains, access := list(r["labels_noms_publics"]), list(r["sous_domaines_noms_publics"]), list(r["accessible_au_public"])
 	if slices.Contains(access, "fermé") || r["latitude"] == "" {
 		return models.Site{}, false
@@ -121,6 +220,11 @@ func toSite(r map[string]string, visitors map[string]int) (models.Site, bool) {
 	}
 	for _, id := range museofile.FindAllString(r["identifiant_origine"], -1) {
 		s.Visitors = max(s.Visitors, visitors[id])
+	}
+	for _, id := range officialID.FindAllString(r["identifiant_origine"], -1) {
+		if s.Image == "" && photos[id] != "" {
+			s.Image, s.ImageCredit = photos[id], "Wikimedia Commons"
+		}
 	}
 	return s, true
 }

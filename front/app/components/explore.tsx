@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { PLACE_TYPES, PlaceType } from "../enums/place-type";
-import { API, Bounds, boundsOf, formatVisitors, hostname, inBounds, inPlace, MapSite, Place, placesOf, rank } from "../lib/sites";
+import { API, Bounds, boundsOf, formatVisitors, googleMaps, hostname, inBounds, inPlace, MapSite, photo, Place, placesOf, rank } from "../lib/sites";
 import { Site } from "../types/sites";
 import { Focus } from "./mapbox";
 
@@ -92,13 +92,13 @@ export default function Explore({ sites, types, setTypes, bounds, selected, setS
         )}
       </div>
 
-      <div className="flex flex-wrap gap-1 px-5 pt-3">
+      <div className="flex gap-1 overflow-x-auto px-5 pt-3">
         {Object.values(PlaceType).map(t => {
           const on = types.includes(t);
           return (
             <button key={t} aria-pressed={on} title={PLACE_TYPES[t].hint}
               onClick={() => setTypes(on ? (types.length > 1 ? types.filter(x => x !== t) : types) : [...types, t])}
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${on ? 'border-black bg-black text-white' : 'border-black/15 text-black/60 hover:text-black'}`}>
+              className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${on ? 'border-black bg-black text-white' : 'border-black/15 text-black/60 hover:text-black'}`}>
               {PLACE_TYPES[t].label}
             </button>
           );
@@ -115,11 +115,14 @@ export default function Explore({ sites, types, setTypes, bounds, selected, setS
             <ul className="divide-y divide-black/10">
               {shown.slice(0, LIST_SIZE).map(s => (
                 <li key={s.id}>
-                  <button onClick={() => chooseSite(s)} className="block w-full px-5 py-2.5 text-left hover:bg-black/[0.03]">
-                    <span className="block font-medium leading-snug">{s.name}</span>
-                    <span className="text-xs text-black/55">
-                      {PLACE_TYPES[s.type as PlaceType]?.label} · {s.city}{s.visitors > 0 && ` · ${formatVisitors(s.visitors)} visitors/yr`}
+                  <button onClick={() => chooseSite(s)} className="flex w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-black/[0.03]">
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium leading-snug">{s.name}</span>
+                      <span className="text-xs text-black/55">
+                        {PLACE_TYPES[s.type as PlaceType]?.label} · {s.city}{s.visitors > 0 && ` · ${formatVisitors(s.visitors)} visitors/yr`}
+                      </span>
                     </span>
+                    <Thumb src={s.image} />
                   </button>
                 </li>
               ))}
@@ -145,7 +148,7 @@ function Detail({ id, onBack }: { id: number, onBack: () => void }) {
         <>
           {site.image && (
             <figure className="mt-3">
-              <img src={site.image.replace(/^http:/, 'https:')} alt={site.name} className="aspect-[16/10] w-full rounded-lg object-cover"
+              <img src={photo(site.image, 800)} alt={site.name} className="aspect-[16/10] w-full rounded-lg object-cover"
                 onError={e => { (e.currentTarget.parentElement as HTMLElement).hidden = true; }} />
               {site.image_credit && <figcaption className="mt-1 text-[11px] text-black/45">{site.image_credit}</figcaption>}
             </figure>
@@ -154,9 +157,11 @@ function Detail({ id, onBack }: { id: number, onBack: () => void }) {
           <h2 className="mt-1 text-lg font-semibold leading-snug">{site.name}</h2>
           <p className="mt-1 text-black/60">{[site.address, `${site.postcode} ${site.city}`].filter(Boolean).join(', ')}</p>
           {site.visitors > 0 && <p className="mt-0.5 text-black/60">{formatVisitors(site.visitors)} visitors a year</p>}
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a href={googleMaps(site)} target="_blank" rel="noopener noreferrer"
+              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90">Open in Google Maps</a>
             <a href={`https://www.google.com/maps/dir/?api=1&destination=${site.lat},${site.lng}`} target="_blank" rel="noopener noreferrer"
-              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90">Directions</a>
+              className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium hover:border-black/40">Directions</a>
             {site.website && (
               <a href={site.website} target="_blank" rel="noopener noreferrer"
                 className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium hover:border-black/40">{hostname(site.website)}</a>
@@ -167,4 +172,10 @@ function Detail({ id, onBack }: { id: number, onBack: () => void }) {
       )}
     </article>
   );
+}
+
+function Thumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return <span className="h-12 w-12 shrink-0 rounded bg-black/[0.05]" aria-hidden />;
+  return <img src={photo(src, 160)} alt="" loading="lazy" onError={() => setFailed(true)} className="h-12 w-12 shrink-0 rounded object-cover" />;
 }

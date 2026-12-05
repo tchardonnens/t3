@@ -22,16 +22,16 @@ func main() {
 	//data.LoadSites()
 
 	// Every site in a compact form, for the map to cluster and filter in the browser:
-	// [id, name, type, lat, lng, city, department, region, visitors].
+	// [id, name, type, lat, lng, city, department, region, visitors, image].
 	r.GET("/api/v1/sites", func(c *gin.Context) {
 		var sites []models.Site
-		if err := models.DB.Select("id, name, type, lat, lng, city, department, region, visitors").Order("visitors DESC, id").Find(&sites).Error; err != nil {
+		if err := models.DB.Select("id, name, type, lat, lng, city, department, region, visitors, image").Order("visitors DESC, id").Find(&sites).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "Internal Server Error"})
 			return
 		}
 		rows := make([][]any, len(sites))
 		for i, s := range sites {
-			rows[i] = []any{s.Id, s.Name, s.Type, s.Lat, s.Lng, s.City, s.Department, s.Region, s.Visitors}
+			rows[i] = []any{s.Id, s.Name, s.Type, s.Lat, s.Lng, s.City, s.Department, s.Region, s.Visitors, s.Image}
 		}
 		c.Header("Cache-Control", "public, max-age=3600")
 		c.JSON(http.StatusOK, gin.H{"sites": rows})
