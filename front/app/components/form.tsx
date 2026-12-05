@@ -10,7 +10,8 @@ import MapboxMap from "./mapbox";
 const API = 'https://api-t3.verycurious.xyz/api/v1';
 const MAX_DAYS = 14;
 
-const input = "w-full p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 focus:outline-none focus:ring-2 focus:ring-violet-500";
+const field = "h-9 w-full rounded-md border border-black/15 bg-white px-3 text-sm placeholder:text-black/40 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
+const label = "mb-1.5 block text-xs font-medium text-black/60";
 
 export default function Planner() {
   const [location, setLocation] = useState('')
@@ -40,7 +41,7 @@ export default function Planner() {
       const response = await axios.post(`${API}/tsp`, { location: location.trim(), days: n, types: type });
       const result: TripPlan = response.data;
       result.TSP = result.TSP.filter(d => d && d.length > 0);
-      if (result.TSP.length === 0) throw new Error(`No ${PLACE_TYPES[type].label.toLowerCase()} found around ${location}`);
+      if (result.TSP.length === 0) throw new Error(`No ${PLACE_TYPES[type].label.toLowerCase()} found in ${location}`);
       setPlan(result);
       setDay(0);
       setSelected(null);
@@ -52,124 +53,126 @@ export default function Planner() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    toast.promise(search(), {
-      loading: 'Planning your trip…',
-      success: 'Your trip is ready',
-      error: (err) => err.message,
-    }).finally(() => setLoading(false));
+    toast.promise(search(), { loading: 'Planning your trip…', success: 'Trip ready', error: (err) => err.message })
+      .finally(() => setLoading(false));
   }
 
   const sites = plan?.TSP[day] ?? [];
 
   return (
-    <>
-      <Toaster />
-      <form onSubmit={submit} className="mx-auto w-full max-w-4xl px-6">
-        <div className="grid gap-4 md:grid-cols-[1fr_8rem] rounded-2xl bg-white dark:bg-stone-900 p-6 shadow-sm border border-stone-200 dark:border-stone-800">
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="location">Where?</label>
-            <input id="location" list="location-suggestions" value={location} onChange={e => setLocation(e.target.value)}
-              placeholder="A city, department or region: Lyon, Finistère, Occitanie…" autoComplete="off" className={input} required />
-            <datalist id="location-suggestions">
-              {suggestions.map(s => <option key={s} value={s} />)}
-            </datalist>
+    <div className="lg:grid lg:h-screen lg:grid-cols-[440px_1fr]">
+      <Toaster toastOptions={{ className: '!text-sm !rounded-md !shadow-sm !border !border-black/10' }} />
+      <aside className="flex flex-col lg:overflow-y-auto lg:border-r lg:border-black/10">
+        <header className="px-6 pt-6">
+          <p className="text-base font-semibold tracking-tight">T3 <span className="font-normal text-black/50">Tailored tours</span></p>
+          <p className="mt-1 text-black/60">Day-by-day visits anywhere in France, from the Ministry of Culture&apos;s open data.</p>
+        </header>
+
+        <form onSubmit={submit} className="space-y-4 border-b border-black/10 px-6 py-5">
+          <div className="grid grid-cols-[1fr_5rem] gap-3">
+            <div>
+              <label className={label} htmlFor="location">Where</label>
+              <input id="location" list="location-suggestions" value={location} onChange={e => setLocation(e.target.value)}
+                placeholder="City, department or region" autoComplete="off" className={field} required />
+              <datalist id="location-suggestions">
+                {suggestions.map(s => <option key={s} value={s} />)}
+              </datalist>
+            </div>
+            <div>
+              <label className={label} htmlFor="days">Days</label>
+              <input id="days" type="number" min={1} max={MAX_DAYS} value={days} onChange={e => setDays(e.target.value)} className={field} required />
+            </div>
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1" htmlFor="days">Days</label>
-            <input id="days" type="number" min={1} max={MAX_DAYS} value={days} onChange={e => setDays(e.target.value)} className={input} required />
-          </div>
-          <fieldset className="md:col-span-2">
-            <legend className="block text-sm font-medium mb-2">What do you want to see?</legend>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <fieldset>
+            <legend className={label}>What to see</legend>
+            <div className="grid grid-cols-4 rounded-md border border-black/15 p-0.5">
               {Object.values(PlaceType).map(t => (
                 <label key={t} title={PLACE_TYPES[t].hint}
-                  className={`cursor-pointer rounded-xl border p-3 text-center transition ${type === t
-                    ? 'border-violet-600 bg-violet-50 dark:bg-violet-950 ring-1 ring-violet-600'
-                    : 'border-stone-300 dark:border-stone-700 hover:border-stone-500'}`}>
+                  className={`cursor-pointer rounded-[5px] py-1.5 text-center text-xs font-medium transition-colors ${type === t ? 'bg-black text-white' : 'text-black/70 hover:text-black'}`}>
                   <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} className="sr-only" />
-                  <span className="text-2xl block">{PLACE_TYPES[t].icon}</span>
-                  <span className="text-sm font-medium">{PLACE_TYPES[t].label}</span>
+                  {PLACE_TYPES[t].label}
                 </label>
               ))}
             </div>
           </fieldset>
           <button type="submit" disabled={loading}
-            className="md:col-span-2 rounded-xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white font-semibold p-3">
-            {loading ? 'Planning…' : 'Plan my trip →'}
+            className="h-9 w-full rounded-md bg-primary text-sm font-medium text-white hover:opacity-90 disabled:opacity-60">
+            {loading ? 'Planning…' : 'Plan trip'}
           </button>
-        </div>
-      </form>
+        </form>
 
-      {plan && (
-        <section className="mx-auto w-full max-w-7xl px-6 mt-10">
-          <h2 className="text-2xl font-bold">
-            {plan.TSP.length} {plan.TSP.length > 1 ? 'days' : 'day'} in {plan.Location}
-            <span className="font-normal text-stone-500"> · {PLACE_TYPES[plan.Types as PlaceType]?.label ?? plan.Types}</span>
-          </h2>
-          {plan.TSP.length < plan.Days && (
-            <p className="text-sm text-stone-500 mt-1">We found enough places for {plan.TSP.length} of your {plan.Days} days.</p>
-          )}
-          <div className="flex gap-2 mt-4 overflow-x-auto" role="tablist">
-            {plan.TSP.map((d, i) => (
-              <button key={i} role="tab" aria-selected={day === i} onClick={() => { setDay(i); setSelected(null); }}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium border ${day === i
-                  ? 'bg-stone-900 text-white border-stone-900 dark:bg-white dark:text-stone-900'
-                  : 'border-stone-300 dark:border-stone-700'}`}>
-                Day {i + 1} · {d.length} {d.length > 1 ? 'stops' : 'stop'}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-6 mt-6 mb-10">
-            <ol className="flex flex-col gap-4">
+        {plan ? (
+          <section className="flex-1">
+            <div className="px-6 pt-5">
+              <h2 className="text-base font-semibold">{plan.Location}</h2>
+              <p className="text-black/60">
+                {PLACE_TYPES[plan.Types as PlaceType]?.label ?? plan.Types} · {plan.TSP.length} {plan.TSP.length > 1 ? 'days' : 'day'}
+                {plan.TSP.length < plan.Days && ` (enough places for ${plan.TSP.length} of ${plan.Days})`}
+              </p>
+            </div>
+            <nav className="mt-3 flex gap-5 overflow-x-auto border-b border-black/10 px-6" role="tablist">
+              {plan.TSP.map((d, i) => (
+                <button key={i} role="tab" aria-selected={day === i} onClick={() => { setDay(i); setSelected(null); }}
+                  className={`-mb-px shrink-0 border-b-2 py-2 text-xs font-medium ${day === i ? 'border-primary text-black' : 'border-transparent text-black/50 hover:text-black'}`}>
+                  Day {i + 1}
+                </button>
+              ))}
+            </nav>
+            <ol className="divide-y divide-black/10">
               {sites.map((site, i) => (
-                <SiteCard key={site.id} site={site} index={i} active={selected === i} onSelect={() => setSelected(i)} />
+                <SiteItem key={site.id} site={site} index={i} active={selected === i} onSelect={() => setSelected(i)} />
               ))}
             </ol>
-            <div className="lg:sticky lg:top-6 h-[60vh] lg:h-[80vh]">
-              <MapboxMap key={day} points={sites} selected={selected} onSelect={setSelected} />
-            </div>
-          </div>
-        </section>
-      )}
-    </>
+          </section>
+        ) : (
+          <p className="flex-1 px-6 py-5 text-black/60">
+            Pick a city, a department or a region. Each day starts from the most visited place and follows the nearest next stop.
+          </p>
+        )}
+
+        <footer className="px-6 py-5 text-xs text-black/50">
+          Data: Ministère de la Culture, <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts">Base des lieux culturels ouverts</a> and{" "}
+          <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1">Fréquentation des musées de France</a>.
+          {" "}Made by <a className="underline hover:text-black" href="https://thomascdnns.com">Thomas Chardonnens</a>.
+        </footer>
+      </aside>
+
+      <div className="h-[50vh] lg:h-screen">
+        <MapboxMap key={plan ? `${plan.Location}-${plan.Types}-${day}` : 'france'} points={sites} selected={selected} onSelect={setSelected} />
+      </div>
+    </div>
   );
 }
 
-function SiteCard({ site, index, active, onSelect }: { site: Site, index: number, active: boolean, onSelect: () => void }) {
-  const place = [site.address, [site.postcode, site.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+function SiteItem({ site, index, active, onSelect }: { site: Site, index: number, active: boolean, onSelect: () => void }) {
+  const place = [site.address, site.city].filter(Boolean).join(', ');
   return (
-    <li onClick={onSelect}
-      className={`flex gap-4 rounded-2xl border bg-white dark:bg-stone-900 p-4 cursor-pointer transition ${active
-        ? 'border-violet-600 ring-1 ring-violet-600' : 'border-stone-200 dark:border-stone-800 hover:border-stone-400'}`}>
-      <span className="shrink-0 grid place-items-center h-8 w-8 rounded-full bg-violet-700 text-white font-bold">{index + 1}</span>
+    <li onClick={onSelect} className={`flex cursor-pointer gap-3 px-6 py-4 transition-colors ${active ? 'bg-black/[0.03]' : 'hover:bg-black/[0.02]'}`}>
+      <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${active ? 'bg-primary text-white' : 'bg-black text-white'}`}>
+        {index + 1}
+      </span>
       <div className="min-w-0 flex-1">
-        <h3 className="font-semibold text-lg leading-tight">{site.name}</h3>
-        <p className="text-sm text-stone-500 mt-0.5">📍 {place}</p>
-        {site.visitors > 0 && (
-          <p className="text-xs mt-1 inline-block rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100 px-2 py-0.5">
-            {formatVisitors(site.visitors)} visitors a year
-          </p>
-        )}
-        {site.image && (
-          <figure className="mt-3">
-            <img src={site.image.replace(/^http:/, 'https:')} alt={site.name} loading="lazy" className="w-full max-h-56 object-cover rounded-xl"
-              onError={e => { (e.currentTarget.parentElement as HTMLElement).hidden = true; }} />
-            {site.image_credit && <figcaption className="text-xs text-stone-500 mt-1">{site.image_credit}</figcaption>}
-          </figure>
-        )}
+        <div className="flex gap-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="font-medium leading-snug">{site.name}</h3>
+            <p className="mt-0.5 text-xs text-black/60">
+              {place}
+              {site.visitors > 0 && <> · {formatVisitors(site.visitors)} visitors/yr</>}
+            </p>
+          </div>
+          {site.image && (
+            <img src={site.image.replace(/^http:/, 'https:')} alt="" title={site.image_credit} loading="lazy"
+              className="h-14 w-14 shrink-0 rounded object-cover"
+              onError={e => { e.currentTarget.hidden = true; }} />
+          )}
+        </div>
         {site.description && (
-          <details className="mt-2 text-sm text-stone-700 dark:text-stone-300 group">
-            <summary className="list-none cursor-pointer">
-              <span className="line-clamp-3 group-open:line-clamp-none">{site.description}</span>
-              <span className="text-violet-700 dark:text-violet-400 group-open:hidden">Read more</span>
-            </summary>
-          </details>
+          <p className={`mt-2 text-[13px] leading-relaxed text-black/75 ${active ? '' : 'line-clamp-2'}`}>{site.description}</p>
         )}
         {site.website && (
           <a href={site.website} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-            className="text-sm text-violet-700 dark:text-violet-400 underline mt-2 inline-block">
-            {hostname(site.website)} ↗
+            className="mt-1.5 inline-block text-xs font-medium text-primary hover:underline">
+            {hostname(site.website)}
           </a>
         )}
       </div>
