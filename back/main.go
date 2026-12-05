@@ -21,6 +21,31 @@ func main() {
 	models.ConnectDatabase()
 	//data.LoadSites()
 
+	// Every site in a compact form, for the map to cluster and filter in the browser:
+	// [id, name, type, lat, lng, city, department, region, visitors].
+	r.GET("/api/v1/sites", func(c *gin.Context) {
+		var sites []models.Site
+		if err := models.DB.Select("id, name, type, lat, lng, city, department, region, visitors").Order("visitors DESC, id").Find(&sites).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "Internal Server Error"})
+			return
+		}
+		rows := make([][]any, len(sites))
+		for i, s := range sites {
+			rows[i] = []any{s.Id, s.Name, s.Type, s.Lat, s.Lng, s.City, s.Department, s.Region, s.Visitors}
+		}
+		c.Header("Cache-Control", "public, max-age=3600")
+		c.JSON(http.StatusOK, gin.H{"sites": rows})
+	})
+
+	r.GET("/api/v1/sites/:id", func(c *gin.Context) {
+		var site models.Site
+		if err := models.DB.First(&site, c.Param("id")).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"message": "Site not found"})
+			return
+		}
+		c.JSON(http.StatusOK, site)
+	})
+
 	r.GET("/api/v1/locations", func(c *gin.Context) {
 		queryString := c.DefaultQuery("q", "")
 		locations, err := services.QueryLocations(queryString)

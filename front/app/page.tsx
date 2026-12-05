@@ -1,5 +1,5 @@
-import Planner from "./components/form";
+import App from "./components/app";
 
 export default function Home() {
-  return <Planner />
+  return <App />
 }
