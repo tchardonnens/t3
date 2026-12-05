@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { PLACE_TYPES, PlaceType } from "../enums/place-type";
-import { API, Bounds, boundsOf, formatVisitors, googleMaps, hostname, inBounds, inPlace, MapSite, photo, Place, placesOf, rank } from "../lib/sites";
-import { Site } from "../types/sites";
+import { Bounds, boundsOf, fetchSite, formatVisitors, googleMaps, hostname, inBounds, inPlace, MapSite, photo, Place, placesOf, rank } from "../lib/sites";
+import Photo from "./photo";
 import { Focus } from "./mapbox";
 
 type Props = {
@@ -106,7 +107,7 @@ export default function Explore({ sites, types, setTypes, bounds, selected, setS
       </div>
 
       {selected !== null
-        ? <Detail id={selected} onBack={() => setSelected(null)} />
+        ? <Detail id={selected} preview={sites.find(s => s.id === selected)} onBack={() => setSelected(null)} />
         : (
           <>
             <p className="px-5 pb-1 pt-4 text-xs text-black/50">
@@ -133,41 +134,32 @@ export default function Explore({ sites, types, setTypes, bounds, selected, setS
   );
 }
 
-function Detail({ id, onBack }: { id: number, onBack: () => void }) {
-  const [site, setSite] = useState<Site | null>(null);
-
-  useEffect(() => {
-    setSite(null);
-    fetch(`${API}/sites/${id}`).then(r => r.json()).then(setSite).catch(console.error);
-  }, [id]);
+// Name, place and photo come from the list at once; the description and links follow.
+function Detail({ id, preview, onBack }: { id: number, preview?: MapSite, onBack: () => void }) {
+  const { data: site, isError } = useQuery({ queryKey: ['site', id], queryFn: () => fetchSite(id), staleTime: 60 * 60 * 1000 });
+  const shown = site ?? preview;
 
   return (
     <article className="px-5 pb-6 pt-3">
       <button onClick={onBack} className="text-xs font-medium text-black/60 hover:text-black">← Back to list</button>
-      {!site ? <p className="mt-4 text-black/50">Loading…</p> : (
+      {!shown ? <p className="mt-4 text-black/50">{isError ? 'Could not load this place.' : 'Loading…'}</p> : (
         <>
-          {site.image && (
-            <figure className="mt-3">
-              <img src={photo(site.image, 800)} alt={site.name} className="aspect-[16/10] w-full rounded-lg object-cover"
-                onError={e => { (e.currentTarget.parentElement as HTMLElement).hidden = true; }} />
-              {site.image_credit && <figcaption className="mt-1 text-[11px] text-black/45">{site.image_credit}</figcaption>}
-            </figure>
-          )}
-          <p className="mt-4 text-xs font-medium uppercase tracking-wide text-primary">{PLACE_TYPES[site.type as PlaceType]?.label.replace(/s$/, '')}</p>
-          <h2 className="mt-1 text-lg font-semibold leading-snug">{site.name}</h2>
-          <p className="mt-1 text-black/60">{[site.address, `${site.postcode} ${site.city}`].filter(Boolean).join(', ')}</p>
-          {site.visitors > 0 && <p className="mt-0.5 text-black/60">{formatVisitors(site.visitors)} visitors a year</p>}
+          <Photo key={shown.id} src={shown.image} alt={shown.name} credit={site?.image_credit} />
+          <p className="mt-4 text-xs font-medium uppercase tracking-wide text-primary">{PLACE_TYPES[shown.type as PlaceType]?.label.replace(/s$/, '')}</p>
+          <h2 className="mt-1 text-lg font-semibold leading-snug">{shown.name}</h2>
+          <p className="mt-1 text-black/60">{site ? [site.address, `${site.postcode} ${site.city}`].filter(Boolean).join(', ') : shown.city}</p>
+          {shown.visitors > 0 && <p className="mt-0.5 text-black/60">{formatVisitors(shown.visitors)} visitors a year</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            <a href={googleMaps(site)} target="_blank" rel="noopener noreferrer"
+            <a href={googleMaps(shown)} target="_blank" rel="noopener noreferrer"
               className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90">Open in Google Maps</a>
-            <a href={`https://www.google.com/maps/dir/?api=1&destination=${site.lat},${site.lng}`} target="_blank" rel="noopener noreferrer"
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${shown.lat},${shown.lng}`} target="_blank" rel="noopener noreferrer"
               className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium hover:border-black/40">Directions</a>
-            {site.website && (
+            {site?.website && (
               <a href={site.website} target="_blank" rel="noopener noreferrer"
                 className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium hover:border-black/40">{hostname(site.website)}</a>
             )}
           </div>
-          {site.description && <p className="mt-4 text-[13px] leading-relaxed text-black/80">{site.description}</p>}
+          {site?.description && <p className="mt-4 text-[13px] leading-relaxed text-black/80">{site.description}</p>}
         </>
       )}
     </article>

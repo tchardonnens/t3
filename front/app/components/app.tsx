@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
 import { Bounds, fetchSites, MapSite } from "../lib/sites";
 import { Site } from "../types/sites";
@@ -9,16 +10,26 @@ import MapView, { Focus } from "./mapbox";
 
 type Mode = 'explore' | 'plan';
 
+const NO_SITES: MapSite[] = [];
+
 export default function App() {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } }));
+  return (
+    <QueryClientProvider client={client}>
+      <Shell />
+    </QueryClientProvider>
+  );
+}
+
+function Shell() {
   const [mode, setMode] = useState<Mode>('explore');
-  const [sites, setSites] = useState<MapSite[]>([]);
+  // The data changes once a day: an hour of freshness is plenty.
+  const { data: sites = NO_SITES } = useQuery({ queryKey: ['sites'], queryFn: fetchSites, staleTime: 60 * 60 * 1000 });
   const [types, setTypes] = useState<string[]>(['museum', 'monument', 'garden', 'illustrium']);
   const [selected, setSelected] = useState<number | null>(null);
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [trip, setTrip] = useState<{ stops: Site[], selected: number | null }>({ stops: [], selected: null });
-
-  useEffect(() => { fetchSites().then(setSites).catch(console.error); }, []);
 
   return (
     <div className="flex h-[100dvh] flex-col-reverse lg:grid lg:grid-cols-[400px_1fr]">

@@ -1,4 +1,5 @@
 import { Site } from "../types/sites";
+import { TripPlan } from "../types/trip-plan";
 
 export const API = 'https://api-t3.verycurious.xyz/api/v1';
 
@@ -7,11 +8,35 @@ export type PlaceKind = 'city' | 'department' | 'region';
 export type Place = { kind: PlaceKind; name: string; count: number };
 export type Bounds = [[number, number], [number, number]];
 
+// Throws the API's own message ("Invalid location", …) when there is one.
+async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  const r = await fetch(url, init);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.message || `Request failed (${r.status})`);
+  return body;
+}
+
 export async function fetchSites(): Promise<MapSite[]> {
-  const r = await fetch(`${API}/sites`);
-  const { sites } = await r.json();
-  return sites.map(([id, name, type, lat, lng, city, department, region, visitors, image]: any[]) =>
+  const { sites } = await getJSON<{ sites: any[][] }>(`${API}/sites`);
+  return sites.map(([id, name, type, lat, lng, city, department, region, visitors, image]) =>
     ({ id, name, type, lat, lng, city, department, region, visitors, image: image ?? '' }));
+}
+
+export const fetchSite = (id: number) => getJSON<Site>(`${API}/sites/${id}`);
+
+export async function fetchLocations(q: string): Promise<string[]> {
+  const { locations } = await getJSON<{ locations: string[] | null }>(`${API}/locations?q=${encodeURIComponent(q)}`);
+  return locations ?? [];
+}
+
+export const planTrip = (params: { location: string; days: number; types: string }) =>
+  getJSON<TripPlan>(`${API}/tsp`, { method: 'POST', body: JSON.stringify(params) });
+
+export async function fetchRoute(profile: string, stops: { lat: number; lng: number }[]) {
+  const coordinates = stops.map(p => `${p.lng},${p.lat}`).join(';');
+  const r = await getJSON<{ routes: { geometry: GeoJSON.LineString }[] }>(
+    `https://api.mapbox.com/directions/v5/mapbox/${profile}/${coordinates}?geometries=geojson&access_token=${process.env.MAPBOX_ACCESS_TOKEN}`);
+  return r.routes[0]?.geometry ?? null;
 }
 
 export const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -69,4 +94,8 @@ export function photo(url: string, width: number) {
 
 export function googleMaps(site: { name: string; city: string }) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${site.name}, ${site.city}`)}`;
+}
+
+export function isResizable(url: string) {
+  return /\?width=\d+$/.test(url);
 }
