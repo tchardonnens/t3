@@ -1,19 +1,18 @@
 'use client'
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import toast, { Toaster } from "react-hot-toast";
+import toast from "react-hot-toast";
 import { TripPlan } from "../types/trip-plan";
 import { Site } from "../types/sites";
 import { PLACE_TYPES, PlaceType } from "../enums/place-type";
-import MapboxMap from "./mapbox";
+import { API, formatVisitors, hostname } from "../lib/sites";
 
-const API = 'https://api-t3.verycurious.xyz/api/v1';
 const MAX_DAYS = 14;
 
 const field = "h-9 w-full rounded-md border border-black/15 bg-white px-3 text-sm placeholder:text-black/40 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary";
 const label = "mb-1.5 block text-xs font-medium text-black/60";
 
-export default function Planner() {
+export default function Planner({ onShow }: { onShow: (stops: Site[], selected: number | null) => void }) {
   const [location, setLocation] = useState('')
   const [days, setDays] = useState('2')
   const [type, setType] = useState(PlaceType.MUSEUM);
@@ -59,16 +58,11 @@ export default function Planner() {
 
   const sites = plan?.TSP[day] ?? [];
 
-  return (
-    <div className="lg:grid lg:h-screen lg:grid-cols-[440px_1fr]">
-      <Toaster toastOptions={{ className: '!text-sm !rounded-md !shadow-sm !border !border-black/10' }} />
-      <aside className="flex flex-col lg:overflow-y-auto lg:border-r lg:border-black/10">
-        <header className="px-6 pt-6">
-          <p className="text-base font-semibold tracking-tight">T3 <span className="font-normal text-black/50">Tailored tours</span></p>
-          <p className="mt-1 text-black/60">Day-by-day visits anywhere in France, from the Ministry of Culture&apos;s open data.</p>
-        </header>
+  useEffect(() => onShow(sites, selected), [plan, day, selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-        <form onSubmit={submit} className="space-y-4 border-b border-black/10 px-6 py-5">
+  return (
+    <div>
+        <form onSubmit={submit} className="space-y-4 border-b border-black/10 px-5 py-5">
           <div className="grid grid-cols-[1fr_5rem] gap-3">
             <div>
               <label className={label} htmlFor="location">Where</label>
@@ -103,14 +97,14 @@ export default function Planner() {
 
         {plan ? (
           <section className="flex-1">
-            <div className="px-6 pt-5">
+            <div className="px-5 pt-4">
               <h2 className="text-base font-semibold">{plan.Location}</h2>
               <p className="text-black/60">
                 {PLACE_TYPES[plan.Types as PlaceType]?.label ?? plan.Types} · {plan.TSP.length} {plan.TSP.length > 1 ? 'days' : 'day'}
                 {plan.TSP.length < plan.Days && ` (enough places for ${plan.TSP.length} of ${plan.Days})`}
               </p>
             </div>
-            <nav className="mt-3 flex gap-5 overflow-x-auto border-b border-black/10 px-6" role="tablist">
+            <nav className="mt-3 flex gap-5 overflow-x-auto border-b border-black/10 px-5" role="tablist">
               {plan.TSP.map((d, i) => (
                 <button key={i} role="tab" aria-selected={day === i} onClick={() => { setDay(i); setSelected(null); }}
                   className={`-mb-px shrink-0 border-b-2 py-2 text-xs font-medium ${day === i ? 'border-primary text-black' : 'border-transparent text-black/50 hover:text-black'}`}>
@@ -125,21 +119,11 @@ export default function Planner() {
             </ol>
           </section>
         ) : (
-          <p className="flex-1 px-6 py-5 text-black/60">
+          <p className="flex-1 px-5 py-5 text-black/60">
             Pick a city, a department or a region. Each day starts from the most visited place and follows the nearest next stop.
           </p>
         )}
 
-        <footer className="px-6 py-5 text-xs text-black/50">
-          Data: Ministère de la Culture, <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts">Base des lieux culturels ouverts</a> and{" "}
-          <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1">Fréquentation des musées de France</a>.
-          {" "}Made by <a className="underline hover:text-black" href="https://thomascdnns.com">Thomas Chardonnens</a>.
-        </footer>
-      </aside>
-
-      <div className="h-[50vh] lg:h-screen">
-        <MapboxMap key={plan ? `${plan.Location}-${plan.Types}-${day}` : 'france'} points={sites} selected={selected} onSelect={setSelected} />
-      </div>
     </div>
   );
 }
@@ -147,7 +131,7 @@ export default function Planner() {
 function SiteItem({ site, index, active, onSelect }: { site: Site, index: number, active: boolean, onSelect: () => void }) {
   const place = [site.address, site.city].filter(Boolean).join(', ');
   return (
-    <li onClick={onSelect} className={`flex cursor-pointer gap-3 px-6 py-4 transition-colors ${active ? 'bg-black/[0.03]' : 'hover:bg-black/[0.02]'}`}>
+    <li onClick={onSelect} className={`flex cursor-pointer gap-3 px-5 py-4 transition-colors ${active ? 'bg-black/[0.03]' : 'hover:bg-black/[0.02]'}`}>
       <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${active ? 'bg-primary text-white' : 'bg-black text-white'}`}>
         {index + 1}
       </span>
@@ -180,10 +164,3 @@ function SiteItem({ site, index, active, onSelect }: { site: Site, index: number
   );
 }
 
-function formatVisitors(n: number) {
-  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-}
-
-function hostname(url: string) {
-  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
-}
