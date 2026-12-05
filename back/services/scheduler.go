@@ -14,6 +14,7 @@ var ActivityDurations = map[string]float64{
 	"museum":     2.0,
 	"garden":     1.0,
 	"illustrium": 2.0,
+	"monument":   1.0,
 }
 
 const OneDay = 1

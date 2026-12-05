@@ -75,71 +75,14 @@ func CheckIfLocationExistsInDB(location string) (bool, error) {
 	return exists, nil
 }
 
+// QuerySitesFromDB returns the sites of one type in a place, most visited first,
+// so the planner starts each trip from the best-known site.
 func QuerySitesFromDB(parameters models.Parameters) ([]models.Site, error) {
-	db, err := sql.Open("sqlite", os.Getenv("DB_PATH"))
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-
-	query := `SELECT * FROM sites WHERE (city = ? OR region = ? OR department = ? OR postcode = ?) AND type = ?;`
-
-	stmt, err := db.Prepare(query)
-	if err != nil {
-		return nil, err
-	}
-	defer stmt.Close()
-
-	rows, err := stmt.Query(parameters.Location, parameters.Location, parameters.Location, parameters.Location, parameters.Types)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
 	var sites []models.Site
-
-	for rows.Next() {
-		var (
-			id          int
-			name        string
-			lat         float64
-			lng         float64
-			_type       string
-			postcode    string
-			region      string
-			department  string
-			city        string
-			street      string
-			website     string
-			description string
-		)
-
-		err := rows.Scan(&id, &name, &lat, &lng, &_type, &postcode, &region, &department, &city, &street, &website, &description)
-		if err != nil {
-			return nil, err
-		}
-
-		site := models.Site{
-			Id:          id,
-			Name:        name,
-			Lat:         lat,
-			Lng:         lng,
-			Type:        _type,
-			Postcode:    postcode,
-			Region:      region,
-			Department:  department,
-			City:        city,
-			Street:      street,
-			Website:     website,
-			Description: description,
-		}
-
-		sites = append(sites, site)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return sites, nil
+	l := parameters.Location
+	err := models.DB.
+		Where("(city = ? OR region = ? OR department = ? OR postcode = ?) AND type = ?", l, l, l, l, parameters.Types).
+		Order("visitors DESC, id").
+		Find(&sites).Error
+	return sites, err
 }
