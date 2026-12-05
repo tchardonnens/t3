@@ -1,10 +1,13 @@
 import "mapbox-gl/dist/mapbox-gl.css";
-import Map, { GeolocateControl, Layer, MapRef, Marker, NavigationControl, Source } from "react-map-gl";
-import { useEffect, useMemo, useRef, useState } from 'react';
+import Map, { Layer, MapRef, Marker, NavigationControl, Source } from "react-map-gl";
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Site } from "../types/sites";
 
 type Props = { points: Site[], selected: number | null, onSelect: (i: number) => void };
+
+const PRIMARY = '#1d4ed8';
+const FRANCE = { longitude: 2.4, latitude: 46.6, zoom: 4.8 };
 
 // Straight-line span of the day, to walk short days and drive long ones.
 function spanKm(points: Site[]) {
@@ -14,17 +17,22 @@ function spanKm(points: Site[]) {
   return Math.hypot(dLat, dLng) * 111;
 }
 
+function initialView(points: Site[]) {
+  if (points.length === 0) return FRANCE;
+  if (points.length === 1) return { longitude: points[0].lng, latitude: points[0].lat, zoom: 14 };
+  const lngs = points.map(p => p.lng), lats = points.map(p => p.lat);
+  return {
+    bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]] as [[number, number], [number, number]],
+    fitBoundsOptions: { padding: 80, maxZoom: 15 },
+  };
+}
+
 export default function MapboxMap({ points, selected, onSelect }: Props) {
   const mapRef = useRef<MapRef>(null);
   const [route, setRoute] = useState(null);
-  const bounds = useMemo(() => {
-    const lngs = points.map(p => p.lng), lats = points.map(p => p.lat);
-    return [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]] as [[number, number], [number, number]];
-  }, [points]);
-  const profile = spanKm(points) < 5 ? 'walking' : 'driving';
+  const profile = points.length > 1 && spanKm(points) >= 5 ? 'driving' : 'walking';
 
   useEffect(() => {
-    setRoute(null);
     if (points.length < 2) return;
     const coordinates = points.map(p => `${p.lng},${p.lat}`).join(';');
     axios.get(`https://api.mapbox.com/directions/v5/mapbox/${profile}/${coordinates}`, {
@@ -38,36 +46,35 @@ export default function MapboxMap({ points, selected, onSelect }: Props) {
   }, [selected, points]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-2xl border border-stone-200 dark:border-stone-800">
+    <div className="relative h-full w-full">
       <Map
         ref={mapRef}
         mapboxAccessToken={process.env.MAPBOX_ACCESS_TOKEN}
-        initialViewState={points.length > 1
-          ? { bounds, fitBoundsOptions: { padding: 60, maxZoom: 15 } }
-          : { longitude: points[0].lng, latitude: points[0].lat, zoom: 14 }}
+        initialViewState={initialView(points)}
         style={{ width: "100%", height: "100%" }}
-        mapStyle="mapbox://styles/tom78/clikblx6900g801r06zf71lyi"
+        mapStyle="mapbox://styles/mapbox/light-v11"
       >
         {route && (
           <Source id="route" type="geojson" data={route}>
             <Layer id="route" type="line" layout={{ 'line-join': 'round', 'line-cap': 'round' }}
-              paint={{ 'line-color': '#6d28d9', 'line-width': 5, 'line-opacity': 0.8 }} />
+              paint={{ 'line-color': PRIMARY, 'line-width': 3 }} />
           </Source>
         )}
         {points.map((p, i) => (
           <Marker key={p.id} longitude={p.lng} latitude={p.lat} onClick={e => { e.originalEvent.stopPropagation(); onSelect(i); }}>
             <div title={p.name}
-              className={`grid place-items-center h-8 w-8 rounded-full font-bold text-white shadow-md border-2 border-white cursor-pointer ${selected === i ? 'bg-amber-500 scale-125' : 'bg-violet-700'}`}>
+              className={`grid h-6 w-6 cursor-pointer place-items-center rounded-full border-2 border-white text-[11px] font-semibold text-white shadow ${selected === i ? 'bg-primary' : 'bg-black'}`}>
               {i + 1}
             </div>
           </Marker>
         ))}
-        <NavigationControl position="top-right" />
-        <GeolocateControl position="top-right" positionOptions={{ enableHighAccuracy: true }} />
+        <NavigationControl position="top-right" showCompass={false} />
       </Map>
-      <span className="absolute top-2 left-2 rounded-full bg-white/90 text-stone-700 text-xs px-2 py-1">
-        {points.length > 1 ? `${profile === 'walking' ? '🚶 Walking' : '🚗 Driving'} route` : 'One stop'}
-      </span>
+      {points.length > 1 && (
+        <span className="absolute left-3 top-3 rounded bg-white px-2 py-1 text-xs font-medium shadow-sm">
+          {profile === 'walking' ? 'Walking' : 'Driving'} route
+        </span>
+      )}
     </div>
   );
 }
