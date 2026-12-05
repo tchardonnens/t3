@@ -7,11 +7,17 @@ Helps tourist agencies propose trips that fit a tourist's place and time constra
 
 ## Data
 
-`back/cmd/import` rebuilds the sites database from the Ministry of Culture's open data on data.gouv.fr: the [Base des lieux culturels ouverts](https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts) (updated daily) for places, photos and descriptions, and [Fréquentation des musées de France](https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1) for yearly museum visitors. Trips start from the most visited site.
+`back/cmd/import` rebuilds the sites from open data:
+- the Ministry of Culture's [Base des lieux culturels ouverts](https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts), updated daily, for places, descriptions and photos;
+- [Fréquentation des musées de France](https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1) for yearly museum visitors;
+- Wikidata, for a Wikimedia Commons photo of sites the ministry has no photo for (matched on Mérimée and Muséofile ids).
+
+It builds `t3.db.new`, then swaps every row of `t3.db` in one transaction, so the running API serves the new data without a restart. It refuses the swap if the new data has under 90% of the current sites.
+
+The cluster runs it every day at 05:30 Paris time (`t3-refresh` CronJob in `tchardonnens/k8s-cluster`, `apps/t3-api.yaml`). By hand:
 
 ```sh
 cd back && go run ./cmd/import -o t3.db
-scp t3.db vps:/home/debian/t3/t3.db.new && ssh vps 'mv ~/t3/t3.db.new ~/t3/t3.db && sudo k3s kubectl -n apps rollout restart deploy/t3-api'
 ```
 
 ## Deploy

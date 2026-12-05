@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import { TripPlan } from "../types/trip-plan";
 import { Site } from "../types/sites";
 import { PLACE_TYPES, PlaceType } from "../enums/place-type";
-import { API, formatVisitors, hostname } from "../lib/sites";
+import { API, formatVisitors, googleMaps, hostname, photo } from "../lib/sites";
 
 const MAX_DAYS = 14;
 
@@ -145,7 +145,7 @@ function SiteItem({ site, index, active, onSelect }: { site: Site, index: number
             </p>
           </div>
           {site.image && (
-            <img src={site.image.replace(/^http:/, 'https:')} alt="" title={site.image_credit} loading="lazy"
+            <img src={photo(site.image, 160)} alt="" title={site.image_credit} loading="lazy"
               className="h-14 w-14 shrink-0 rounded object-cover"
               onError={e => { e.currentTarget.hidden = true; }} />
           )}
@@ -153,12 +153,14 @@ function SiteItem({ site, index, active, onSelect }: { site: Site, index: number
         {site.description && (
           <p className={`mt-2 text-[13px] leading-relaxed text-black/75 ${active ? '' : 'line-clamp-2'}`}>{site.description}</p>
         )}
-        {site.website && (
-          <a href={site.website} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
-            className="mt-1.5 inline-block text-xs font-medium text-primary hover:underline">
-            {hostname(site.website)}
-          </a>
-        )}
+        <p className="mt-1.5 flex gap-3 text-xs font-medium">
+          <a href={googleMaps(site)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+            className="text-primary hover:underline">Google Maps</a>
+          {site.website && (
+            <a href={site.website} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
+              className="text-primary hover:underline">{hostname(site.website)}</a>
+          )}
+        </p>
       </div>
     </li>
   );

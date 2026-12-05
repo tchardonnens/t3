@@ -9,14 +9,14 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o main .
+RUN CGO_ENABLED=0 GOOS=linux go build -o main . && CGO_ENABLED=0 GOOS=linux go build -o import ./cmd/import
 
 # Second stage: runtime
 FROM alpine:latest
 
 WORKDIR /app
 
-COPY --from=builder /app/main /app/main
+COPY --from=builder /app/main /app/import /app/
 
 EXPOSE 8080
 
