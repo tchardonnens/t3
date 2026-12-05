@@ -33,6 +33,9 @@ func getNearestPoint(currentpoint models.Point, points []models.Point) (models.P
 
 func planTour(points []models.Point, maxPerDay int, maxDist float64, maxDays int) [][]models.Point {
 	days := [][]models.Point{}
+	if len(points) == 0 {
+		return days
+	}
 
 	for dayCount := 0; dayCount < maxDays; dayCount++ {
 		day := []models.Point{}
@@ -61,6 +64,9 @@ func planTour(points []models.Point, maxPerDay int, maxDist float64, maxDays int
 }
 
 func TSP(points []models.Point, maxPerDay int, maxDays int) [][]models.Point {
+	if len(points) == 0 {
+		return [][]models.Point{}
+	}
 	maxDist := 0.5
 	tour := planTour(points, maxPerDay, maxDist, maxDays)
 
