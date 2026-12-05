@@ -5,7 +5,7 @@ type Site struct {
 	Name        string  `json:"name"`
 	Lat         float64 `json:"lat"`
 	Lng         float64 `json:"lng"`
-	Type        string  `json:"type"`
+	Type        string  `json:"type" gorm:"index"`
 	Postcode    string  `json:"postcode"`
 	Region      string  `json:"region"`
 	Department  string  `json:"department"`
@@ -13,4 +13,7 @@ type Site struct {
 	Street      string  `json:"address"`
 	Website     string  `json:"website"`
 	Description string  `json:"description"`
+	Image       string  `json:"image"`
+	ImageCredit string  `json:"image_credit"`
+	Visitors    int     `json:"visitors"` // yearly visitors, museums only; 0 when unknown
 }
