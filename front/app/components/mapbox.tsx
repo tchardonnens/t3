@@ -2,9 +2,9 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import Map, { Layer, MapLayerMouseEvent, MapRef, Marker, NavigationControl, Source } from "react-map-gl";
 import { GeoJSONSource } from "mapbox-gl";
 import { useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
+import { useQuery } from '@tanstack/react-query';
 import { Site } from "../types/sites";
-import { Bounds, boundsOf, MapSite } from "../lib/sites";
+import { Bounds, boundsOf, fetchRoute, MapSite } from "../lib/sites";
 
 export type Focus = { bounds: Bounds } | { center: [number, number] } | { france: true };
 
@@ -34,7 +34,6 @@ function spanKm(points: Site[]) {
 
 export default function MapView({ mode, sites, types, selected, onSelect, onBounds, focus, trip, tripSelected }: Props) {
   const mapRef = useRef<MapRef>(null);
-  const [route, setRoute] = useState(null);
   const [cursor, setCursor] = useState('');
   const profile = trip.length > 1 && spanKm(trip) >= 5 ? 'driving' : 'walking';
 
@@ -61,16 +60,16 @@ export default function MapView({ mode, sites, types, selected, onSelect, onBoun
     else map.flyTo({ center: [FRANCE.longitude, FRANCE.latitude], zoom: FRANCE.zoom });
   }, [focus]);
 
+  const { data: route } = useQuery({
+    queryKey: ['route', profile, trip.map(p => p.id)],
+    queryFn: () => fetchRoute(profile, trip),
+    enabled: mode === 'plan' && trip.length > 1,
+    staleTime: Infinity,
+  });
+
   useEffect(() => {
-    setRoute(null);
-    if (mode !== 'plan' || trip.length === 0) return;
-    mapRef.current?.fitBounds(boundsOf(trip), { padding: 80, maxZoom: 15 });
-    if (trip.length < 2) return;
-    const coordinates = trip.map(p => `${p.lng},${p.lat}`).join(';');
-    axios.get(`https://api.mapbox.com/directions/v5/mapbox/${profile}/${coordinates}`, {
-      params: { geometries: 'geojson', access_token: process.env.MAPBOX_ACCESS_TOKEN },
-    }).then(r => setRoute(r.data.routes[0]?.geometry ?? null)).catch(console.error);
-  }, [mode, trip, profile]);
+    if (mode === 'plan' && trip.length > 0) mapRef.current?.fitBounds(boundsOf(trip), { padding: 80, maxZoom: 15 });
+  }, [mode, trip]);
 
   useEffect(() => {
     const stop = tripSelected === null ? undefined : trip[tripSelected];
@@ -134,7 +133,7 @@ export default function MapView({ mode, sites, types, selected, onSelect, onBoun
           </Marker>
         )}
 
-        {mode === 'plan' && route && (
+        {mode === 'plan' && trip.length > 1 && route && (
           <Source id="route" type="geojson" data={route}>
             <Layer id="route" type="line" layout={{ 'line-join': 'round', 'line-cap': 'round' }}
               paint={{ 'line-color': PRIMARY, 'line-width': 3 }} />

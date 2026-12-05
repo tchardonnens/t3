@@ -1,11 +1,12 @@
 'use client'
 import React, { useEffect, useState } from "react";
-import axios from "axios";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { TripPlan } from "../types/trip-plan";
 import { Site } from "../types/sites";
 import { PLACE_TYPES, PlaceType } from "../enums/place-type";
-import { API, formatVisitors, googleMaps, hostname, photo } from "../lib/sites";
+import { fetchLocations, formatVisitors, googleMaps, hostname, photo, planTrip } from "../lib/sites";
+import { useDebounced } from "../lib/use-debounced";
 
 const MAX_DAYS = 14;
 
@@ -19,41 +20,27 @@ export default function Planner({ onShow }: { onShow: (stops: Site[], selected: 
   const [plan, setPlan] = useState<TripPlan | null>(null)
   const [day, setDay] = useState(0)
   const [selected, setSelected] = useState<number | null>(null)
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false)
+  const query = useDebounced(location.trim(), 200);
+  const { data: suggestions = [] } = useQuery({
+    queryKey: ['locations', query], queryFn: () => fetchLocations(query), enabled: query.length >= 3, staleTime: Infinity,
+  });
 
-  useEffect(() => {
-    if (location.length < 3) return;
-    const timer = setTimeout(() => {
-      axios.get(`${API}/locations`, { params: { q: location } })
-        .then(r => setSuggestions(r.data.locations || []))
-        .catch(console.error);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [location]);
-
-  const search = async () => {
-    const n = Number(days);
-    if (!location.trim()) throw new Error('Choose a place to visit');
-    if (!Number.isInteger(n) || n < 1 || n > MAX_DAYS) throw new Error(`Choose between 1 and ${MAX_DAYS} days`);
-    try {
-      const response = await axios.post(`${API}/tsp`, { location: location.trim(), days: n, types: type });
-      const result: TripPlan = response.data;
+  const trip = useMutation({
+    mutationFn: async () => {
+      const n = Number(days);
+      if (!location.trim()) throw new Error('Choose a place to visit');
+      if (!Number.isInteger(n) || n < 1 || n > MAX_DAYS) throw new Error(`Choose between 1 and ${MAX_DAYS} days`);
+      const result = await planTrip({ location: location.trim(), days: n, types: type });
       result.TSP = result.TSP.filter(d => d && d.length > 0);
       if (result.TSP.length === 0) throw new Error(`No ${PLACE_TYPES[type].label.toLowerCase()} found in ${location}`);
-      setPlan(result);
-      setDay(0);
-      setSelected(null);
-    } catch (error: any) {
-      throw new Error(error.response?.data?.message || error.message || "Something went wrong");
-    }
-  }
+      return result;
+    },
+    onSuccess: result => { setPlan(result); setDay(0); setSelected(null); },
+  });
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    toast.promise(search(), { loading: 'Planning your trip…', success: 'Trip ready', error: (err) => err.message })
-      .finally(() => setLoading(false));
+    toast.promise(trip.mutateAsync(), { loading: 'Planning your trip…', success: 'Trip ready', error: (err) => err.message }).catch(() => {}); // the toast shows the error
   }
 
   const sites = plan?.TSP[day] ?? [];
@@ -89,9 +76,9 @@ export default function Planner({ onShow }: { onShow: (stops: Site[], selected: 
               ))}
             </div>
           </fieldset>
-          <button type="submit" disabled={loading}
+          <button type="submit" disabled={trip.isPending}
             className="h-9 w-full rounded-md bg-primary text-sm font-medium text-white hover:opacity-90 disabled:opacity-60">
-            {loading ? 'Planning…' : 'Plan trip'}
+            {trip.isPending ? 'Planning…' : 'Plan trip'}
           </button>
         </form>
 
