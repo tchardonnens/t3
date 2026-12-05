@@ -65,7 +65,7 @@ export default function MapboxMap({ points, selected, onSelect }: Props) {
         <NavigationControl position="top-right" />
         <GeolocateControl position="top-right" positionOptions={{ enableHighAccuracy: true }} />
       </Map>
-      <span className="absolute bottom-2 left-2 rounded-full bg-white/90 text-stone-700 text-xs px-2 py-1">
+      <span className="absolute top-2 left-2 rounded-full bg-white/90 text-stone-700 text-xs px-2 py-1">
         {points.length > 1 ? `${profile === 'walking' ? '🚶 Walking' : '🚗 Driving'} route` : 'One stop'}
       </span>
     </div>
