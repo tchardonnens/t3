@@ -62,8 +62,11 @@ function Shell() {
             : <Planner onShow={(stops, sel) => setTrip({ stops, selected: sel })} />}
         </div>
         <footer className="border-t border-black/10 px-5 py-3 text-[11px] leading-snug text-black/50">
-          Data: Ministère de la Culture, <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts">Base des lieux culturels ouverts</a>,{" "}
-          <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1">Fréquentation des musées de France</a>.
+          Data: Ministère de la Culture (<a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts">places</a>, <a className="underline hover:text-black" href="https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1">visitors</a>),{" "}
+          <a className="underline hover:text-black" href="https://www.wikidata.org">Wikidata</a>, <a className="underline hover:text-black" href="https://www.wikipedia.org">Wikipedia</a> (CC BY-SA),{" "}
+          <a className="underline hover:text-black" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>,{" "}
+          <a className="underline hover:text-black" href="https://acceslibre.beta.gouv.fr">acceslibre</a>, SNCF, <a className="underline hover:text-black" href="https://openagenda.com">OpenAgenda</a>,{" "}
+          <a className="underline hover:text-black" href="https://www.datatourisme.fr">DATAtourisme</a>.
           {" "}By <a className="underline hover:text-black" href="https://thomascdnns.com">Thomas Chardonnens</a>.
         </footer>
       </aside>
