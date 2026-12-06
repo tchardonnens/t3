@@ -17,7 +17,7 @@ func ConnectDatabase() {
 		panic("Failed to connect to database!")
 	}
 
-	err = database.AutoMigrate(&Site{})
+	err = database.AutoMigrate(&Site{}, &Event{}, &Nearby{})
 	if err != nil {
 		return
 	}

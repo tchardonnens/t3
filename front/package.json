@@ -27,6 +27,7 @@
     "eslint-config-next": "15.4.6",
     "mapbox-gl": "^2.14.1",
     "next": "15.4.6",
+    "opening_hours": "^3.16.0",
     "postcss": "8.4.22",
     "react": "19.1.1",
     "react-dom": "19.1.1",

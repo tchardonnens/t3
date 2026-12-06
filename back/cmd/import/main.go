@@ -1,5 +1,6 @@
-// Rebuilds the sites database from the Ministry of Culture's open data:
-// the Base des lieux culturels ouverts, plus museum attendance from Fréquentation des musées de France.
+// Rebuilds the sites database from the Ministry of Culture's open data (the Base des lieux culturels ouverts,
+// museum and national monument attendance), enriched from Wikidata, Wikipedia, OpenStreetMap, acceslibre,
+// SNCF stations, OpenAgenda events and DATAtourisme restaurants and hotels (see enrich.go).
 //
 //	go run ./cmd/import -o t3.db
 package main
@@ -13,13 +14,11 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -39,27 +38,56 @@ var (
 	museofile  = regexp.MustCompile(`M\d{4}`)
 	officialID = regexp.MustCompile(`PA\d{8}|M\d{4}`) // Mérimée or Muséofile
 	regions    = map[string]string{"Grand-Est": "Grand Est", "Pays-de-la-Loire": "Pays de la Loire"}
+	labelKeys  = map[string]string{
+		"Situé dans un espace inscrit à l'Unesco":   "unesco",
+		"Musée de France":                           "musee-de-france",
+		"Jardin remarquable":                        "jardin-remarquable",
+		"Maison des illustres":                      "maison-des-illustres",
+		"Monument historique classé":                "monument-historique",
+		"Monument historique inscrit":               "monument-historique",
+		"Monument historique partiellement inscrit": "monument-historique",
+		"Monument national":                         "monument-national",
+		"Architecture contemporaine remarquable":    "architecture-contemporaine",
+	}
 )
 
 func main() {
 	out := flag.String("o", "t3.db", "sqlite file to update")
 	flag.Parse()
 
-	visitors := attendance(fetch(attendanceURL))
-	photos := wikidataPhotos()
+	museumRows, err := fetchCSV(attendanceURL, ';')
+	check(err)
+	placeRows, err := fetchCSV(placesURL, ';')
+	check(err)
+	visitors, wiki, osm := attendance(museumRows), wikidata(), osmTags()
 	var sites []models.Site
-	for _, r := range fetch(placesURL) {
-		if s, ok := toSite(r, visitors, photos); ok {
+	var communes []string
+	for _, r := range placeRows {
+		if s, ok := toSite(r, visitors, wiki, osm); ok {
+			s.Id = len(sites) + 1
 			sites = append(sites, s)
+			communes = append(communes, r["code_commune"])
 		}
 	}
+	addSummaries(sites, wiki)
+	ix := newIndex(sites)
+	monumentVisitors(ix, communes)
+	stations(sites)
+	accessibility(ix)
+	upcoming, around := events(ix), nearby(ix)
 
 	tmp := *out + ".new"
 	os.Remove(tmp)
 	db, err := gorm.Open(sqlite.Open(tmp), &gorm.Config{})
 	check(err)
-	check(db.AutoMigrate(&models.Site{}))
+	check(db.AutoMigrate(tables...))
 	check(db.CreateInBatches(sites, 500).Error)
+	if len(upcoming) > 0 {
+		check(db.CreateInBatches(upcoming, 500).Error)
+	}
+	if len(around) > 0 {
+		check(db.CreateInBatches(around, 500).Error)
+	}
 	closeDB(db)
 	check(replace(*out, tmp, len(sites)))
 
@@ -73,6 +101,33 @@ func main() {
 	log.Printf("%s now holds %d sites (%d with a photo): %v", *out, len(sites), withImage, count)
 }
 
+var tables = []any{&models.Site{}, &models.Event{}, &models.Nearby{}}
+
+// addSummaries fetches the Wikipedia intro of the sites that have an article.
+func addSummaries(sites []models.Site, wiki map[string]*wikiEntry) {
+	byItem := map[string]*wikiEntry{}
+	for _, e := range wiki {
+		byItem[e.item] = e
+	}
+	var used []*wikiEntry
+	seen := map[*wikiEntry]bool{}
+	for _, s := range sites {
+		if e := byItem[s.Wikidata]; e != nil && e.title != "" && !seen[e] {
+			seen[e] = true
+			used = append(used, e)
+		}
+	}
+	summaries(used)
+	n := 0
+	for i := range sites {
+		if e := byItem[sites[i].Wikidata]; e != nil && e.summary != "" {
+			sites[i].Summary = e.summary
+			n++
+		}
+	}
+	log.Printf("wikipedia: %d summaries", n)
+}
+
 // replace swaps the rows of `out` for those of `tmp` in one transaction, so the running API
 // switches from the old data to the new without a restart. A first run just moves the file.
 func replace(out, tmp string, n int) error {
@@ -84,7 +139,7 @@ func replace(out, tmp string, n int) error {
 		return err
 	}
 	defer closeDB(db)
-	if err := db.AutoMigrate(&models.Site{}); err != nil {
+	if err := db.AutoMigrate(tables...); err != nil {
 		return err
 	}
 	var current int64
@@ -92,15 +147,24 @@ func replace(out, tmp string, n int) error {
 	if n < int(current)*9/10 {
 		return fmt.Errorf("refusing to replace %d sites with %d: the source looks incomplete", current, n)
 	}
-	cols := `id, name, lat, lng, type, postcode, region, department, city, street, website, description, image, image_credit, visitors`
 	if err := db.Exec("ATTACH DATABASE ? AS fresh", tmp).Error; err != nil {
 		return err
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("DELETE FROM sites").Error; err != nil {
-			return err
+		for _, model := range tables {
+			stmt := &gorm.Statement{DB: tx}
+			if err := stmt.Parse(model); err != nil {
+				return err
+			}
+			cols := strings.Join(stmt.Schema.DBNames, ", ")
+			if err := tx.Exec("DELETE FROM " + stmt.Table).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO " + stmt.Table + " (" + cols + ") SELECT " + cols + " FROM fresh." + stmt.Table).Error; err != nil {
+				return err
+			}
 		}
-		return tx.Exec("INSERT INTO sites (" + cols + ") SELECT " + cols + " FROM fresh.sites").Error
+		return nil
 	})
 	db.Exec("DETACH DATABASE fresh")
 	if err != nil {
@@ -109,66 +173,14 @@ func replace(out, tmp string, n int) error {
 	return os.Remove(tmp)
 }
 
-// sparql runs a Wikidata query, trying again once after a rate limit or a timeout.
-func sparql(query string) (*http.Response, error) {
-	for attempt := 0; ; attempt++ {
-		req, _ := http.NewRequest("GET", "https://query.wikidata.org/sparql?query="+url.QueryEscape(query), nil)
-		req.Header.Set("Accept", "application/sparql-results+json")
-		req.Header.Set("User-Agent", "t3-importer/1.0 (https://github.com/tchardonnens/t3)")
-		resp, err := http.DefaultClient.Do(req)
-		if err == nil && resp.StatusCode == 200 {
-			return resp, nil
-		}
-		if err == nil {
-			resp.Body.Close()
-			err = fmt.Errorf("HTTP %s", resp.Status)
-		}
-		if attempt == 1 {
-			return nil, err
-		}
-		log.Printf("wikidata: %v, retrying in a minute", err)
-		time.Sleep(time.Minute)
-	}
-}
-
 func closeDB(db *gorm.DB) {
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.Close()
 	}
 }
 
-// wikidataPhotos maps Mérimée (monuments) and Muséofile (museums) ids to a Wikimedia Commons photo.
-// Photos are a bonus: if Wikidata is down, the import goes on without them.
-func wikidataPhotos() map[string]string {
-	photos := map[string]string{}
-	for _, prop := range []string{"P380", "P539"} {
-		resp, err := sparql("SELECT ?id ?img WHERE { ?item wdt:" + prop + " ?id; wdt:P18 ?img }")
-		if err != nil {
-			log.Printf("wikidata %s: skipped (%v)", prop, err)
-			continue
-		}
-		var body struct {
-			Results struct {
-				Bindings []struct{ Id, Img struct{ Value string } }
-			}
-		}
-		err = json.NewDecoder(resp.Body).Decode(&body)
-		resp.Body.Close()
-		if err != nil {
-			log.Printf("wikidata %s: skipped (%v)", prop, err)
-			continue
-		}
-		for _, b := range body.Results.Bindings {
-			if _, ok := photos[b.Id.Value]; !ok {
-				photos[b.Id.Value] = strings.Replace(b.Img.Value, "http://", "https://", 1) + "?width=800"
-			}
-		}
-	}
-	return photos
-}
-
 // toSite keeps open places of the four kinds T3 plans trips around. The first matching kind wins.
-func toSite(r map[string]string, visitors map[string]int, photos map[string]string) (models.Site, bool) {
+func toSite(r map[string]string, visitors map[string]int, wiki map[string]*wikiEntry, osm map[string]osmEntry) (models.Site, bool) {
 	labels, subdomains, access := list(r["labels_noms_publics"]), list(r["sous_domaines_noms_publics"]), list(r["accessible_au_public"])
 	if slices.Contains(access, "fermé") || r["latitude"] == "" {
 		return models.Site{}, false
@@ -221,9 +233,28 @@ func toSite(r map[string]string, visitors map[string]int, photos map[string]stri
 	for _, id := range museofile.FindAllString(r["identifiant_origine"], -1) {
 		s.Visitors = max(s.Visitors, visitors[id])
 	}
-	for _, id := range officialID.FindAllString(r["identifiant_origine"], -1) {
-		if s.Image == "" && photos[id] != "" {
-			s.Image, s.ImageCredit = photos[id], "Wikimedia Commons"
+	for _, l := range labels {
+		if key := labelKeys[spaces.ReplaceAllString(l, " ")]; key != "" {
+			s.Labels = add(s.Labels, key)
+		}
+	}
+	for _, id := range officialID.FindAllString(r["identifiant_origine"]+" "+r["ref_merimee_jardin_remarquable"], -1) {
+		if e := wiki[id]; e != nil {
+			s.Wikidata, s.Wikipedia = first(s.Wikidata, e.item), first(s.Wikipedia, e.wikipedia)
+			if s.Image == "" && e.image != "" {
+				s.Image, s.ImageCredit = e.image, "Wikimedia Commons"
+			}
+			if e.unesco {
+				s.Labels = add(s.Labels, "unesco")
+			}
+		}
+		for _, key := range []string{id, s.Wikidata} {
+			if o, ok := osm[key]; ok && key != "" {
+				s.Hours = first(s.Hours, o.hours)
+				if o.wheelchair == "yes" {
+					s.Access = add(s.Access, "wheelchair")
+				}
+			}
 		}
 	}
 	return s, true
@@ -294,32 +325,54 @@ func first(vals ...string) string {
 	return ""
 }
 
-func fetch(url string) []map[string]string {
-	resp, err := http.Get(url)
-	check(err)
+func fetchCSV(url string, comma rune) ([]map[string]string, error) {
+	var rows []map[string]string
+	err := eachCSV(url, comma, func(r map[string]string) { rows = append(rows, r) })
+	return rows, err
+}
+
+// eachCSV streams a CSV file row by row, so large files never sit in memory whole.
+func eachCSV(url string, comma rune, fn func(map[string]string)) error {
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	return eachRow(req, comma, func(r map[string]string, _ []string) { fn(r) })
+}
+
+func eachRow(req *http.Request, comma rune, fn func(row map[string]string, header []string)) error {
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		log.Fatalf("GET %s: %s", url, resp.Status)
+		return fmt.Errorf("GET %s: %s", req.URL, resp.Status)
 	}
 	r := csv.NewReader(resp.Body)
-	r.Comma, r.LazyQuotes, r.FieldsPerRecord = ';', true, -1
+	r.Comma, r.LazyQuotes, r.FieldsPerRecord, r.ReuseRecord = comma, true, -1, true
 	header, err := r.Read()
-	check(err)
+	if err != nil {
+		return err
+	}
+	header = slices.Clone(header)
 	header[0] = strings.TrimPrefix(header[0], "\ufeff")
-	var rows []map[string]string
 	for {
 		rec, err := r.Read()
 		if err == io.EOF {
-			return rows
+			return nil
 		}
-		check(err)
-		row := map[string]string{}
+		if err != nil {
+			return err
+		}
+		row := make(map[string]string, len(header))
 		for i, h := range header {
 			if i < len(rec) {
 				row[h] = rec[i]
 			}
 		}
-		rows = append(rows, row)
+		fn(row, header)
 	}
 }
 

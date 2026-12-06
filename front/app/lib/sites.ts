@@ -1,9 +1,10 @@
+import opening_hours from "opening_hours";
 import { Site } from "../types/sites";
 import { TripPlan } from "../types/trip-plan";
 
 export const API = 'https://api-t3.verycurious.xyz/api/v1';
 
-export type MapSite = Pick<Site, 'id' | 'name' | 'type' | 'lat' | 'lng' | 'city' | 'department' | 'region' | 'visitors' | 'image'>;
+export type MapSite = Pick<Site, 'id' | 'name' | 'type' | 'lat' | 'lng' | 'city' | 'department' | 'region' | 'visitors' | 'image' | 'hours' | 'labels' | 'access'>;
 export type PlaceKind = 'city' | 'department' | 'region';
 export type Place = { kind: PlaceKind; name: string; count: number };
 export type Bounds = [[number, number], [number, number]];
@@ -18,8 +19,8 @@ async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
 
 export async function fetchSites(): Promise<MapSite[]> {
   const { sites } = await getJSON<{ sites: any[][] }>(`${API}/sites`);
-  return sites.map(([id, name, type, lat, lng, city, department, region, visitors, image]) =>
-    ({ id, name, type, lat, lng, city, department, region, visitors, image: image ?? '' }));
+  return sites.map(([id, name, type, lat, lng, city, department, region, visitors, image, hours, labels, access]) =>
+    ({ id, name, type, lat, lng, city, department, region, visitors, image: image ?? '', hours: hours ?? '', labels, access }));
 }
 
 export const fetchSite = (id: number) => getJSON<Site>(`${API}/sites/${id}`);
@@ -98,4 +99,60 @@ export function googleMaps(site: { name: string; city: string }) {
 
 export function isResizable(url: string) {
   return /\?width=\d+$/.test(url);
+}
+
+export const LABELS: Record<string, string> = {
+  'unesco': 'UNESCO World Heritage',
+  'musee-de-france': 'Musée de France',
+  'monument-historique': 'Historic monument',
+  'monument-national': 'National monument',
+  'jardin-remarquable': 'Remarkable garden',
+  'maison-des-illustres': 'Maison des illustres',
+  'architecture-contemporaine': 'Remarkable contemporary architecture',
+};
+
+export const ACCESS: Record<string, string> = {
+  'wheelchair': 'Step-free entrance',
+  'toilets': 'Accessible toilets',
+  'parking': 'Disabled parking',
+  'hearing': 'Hearing loop',
+  'audio-description': 'Audio description',
+};
+
+const parsed = new Map<string, opening_hours | null>();
+
+// shortcut: uses the visitor's clock, so "open now" is off for visitors outside France's time zone.
+export function hoursOf(s: Pick<Site, 'hours' | 'lat' | 'lng'>): opening_hours | null {
+  if (!s.hours) return null;
+  if (!parsed.has(s.hours)) {
+    try {
+      parsed.set(s.hours, new opening_hours(s.hours, { lat: String(s.lat), lon: String(s.lng), address: { country_code: 'fr', state: '' } }));
+    } catch {
+      parsed.set(s.hours, null); // not valid opening_hours syntax: treat as unknown
+    }
+  }
+  return parsed.get(s.hours) ?? null;
+}
+
+export const isOpen = (s: MapSite, at = new Date()) => hoursOf(s)?.getState(at) ?? false;
+
+const time = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const day = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short' });
+
+// "Open now · closes 18:00", "Closed · opens Tue 10:00", or null when the hours are unknown.
+export function openStatus(s: Pick<Site, 'hours' | 'lat' | 'lng'>, at = new Date()): { open: boolean; text: string } | null {
+  const oh = hoursOf(s);
+  if (!oh) return null;
+  const open = oh.getState(at);
+  const next = oh.getNextChange(at);
+  const when = !next ? '' : next.toDateString() === at.toDateString() ? time(next) : `${day(next)} ${time(next)}`;
+  return { open, text: open ? `Open now${when && ` · closes ${when}`}` : `Closed${when && ` · opens ${when}`}` };
+}
+
+export const distance = (km: number) => km < 1 ? `${Math.round(km * 1000 / 10) * 10} m` : `${km.toFixed(1)} km`;
+
+export function dateRange(start: string, end: string) {
+  const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const a = new Date(start), b = new Date(end);
+  return a.toDateString() === b.toDateString() ? `${fmt(a)}, ${time(a)}` : `${fmt(a)} – ${fmt(b)}`;
 }
