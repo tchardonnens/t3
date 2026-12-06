@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "t3": { "type": "http", "url": "https://map.verycurious.xyz/mcp" }
+  }
+}

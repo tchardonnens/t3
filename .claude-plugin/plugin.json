@@ -1,0 +1,11 @@
+{
+  "name": "t3",
+  "version": "1.0.0",
+  "description": "Search France's 6,600+ museums, monuments, gardens and houses of famous people, and plan day-by-day trips with a map.",
+  "homepage": "https://map.verycurious.xyz",
+  "repository": "https://github.com/tchardonnens/t3",
+  "author": {
+    "name": "Thomas Chardonnens",
+    "url": "https://thomascdnns.com"
+  }
+}

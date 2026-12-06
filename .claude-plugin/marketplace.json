@@ -1,0 +1,14 @@
+{
+  "name": "t3",
+  "owner": {
+    "name": "Thomas Chardonnens"
+  },
+  "description": "France's cultural sites for agents: search and trip planning over the Ministry of Culture's open data.",
+  "plugins": [
+    {
+      "name": "t3",
+      "source": "./",
+      "description": "Search France's cultural sites and plan trips."
+    }
+  ]
+}

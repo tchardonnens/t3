@@ -4,6 +4,29 @@ Helps tourist agencies propose trips that fit a tourist's place and time constra
 
 - `back/`: Go API that plans multi-day itineraries over a SQLite database of French tourist sites. Served at https://api-t3.verycurious.xyz. See [back/README.md](back/README.md).
 - `front/`: Next.js map UI that calls the API. Served at https://map.verycurious.xyz.
+- `mcp/`: MCP server for agents over the same API. Served at https://map.verycurious.xyz/mcp.
+
+## Use it from an agent
+
+The MCP server has three tools:
+- `search_sites` finds sites by name, place (city, department or region) and type, most visited first.
+- `get_site` returns one site's address, description, website, photo and yearly visitors.
+- `plan_trip` plans a day-by-day itinerary. Clients that support MCP Apps, such as Claude Desktop, also show it on a map.
+
+Install it as a Claude Code plugin:
+
+```sh
+claude plugin marketplace add tchardonnens/t3
+claude plugin install t3@t3
+```
+
+Or add the server directly, in any MCP client that supports remote servers:
+
+```sh
+claude mcp add --transport http t3 https://map.verycurious.xyz/mcp
+```
+
+The server needs no account or key. To run it locally: `cd mcp && uv run server.py`, which listens on http://127.0.0.1:8000/mcp and uses the public API unless `T3_BACKEND_URL` is set.
 
 ## Data
 
@@ -22,6 +45,6 @@ cd back && go run ./cmd/import -o t3.db
 
 ## Deploy
 
-Each push to `main` builds `ghcr.io/tchardonnens/t3-back` and `ghcr.io/tchardonnens/t3-front`. The front build needs the `MAPBOX_ACCESS_TOKEN` repository secret, a public Mapbox token inlined into the page. Both images run on the k3s cluster defined in `tchardonnens/k8s-cluster` (`apps/t3-api.yaml`, `apps/t3-front.yaml`).
+Each push to `main` builds `ghcr.io/tchardonnens/t3-back`, `t3-front` and `t3-mcp`. The front build needs the `MAPBOX_ACCESS_TOKEN` repository secret, a public Mapbox token inlined into the page. The images run on the k3s cluster defined in `tchardonnens/k8s-cluster` (`apps/t3-api.yaml`, `apps/t3-front.yaml`, `apps/t3-mcp.yaml`).
 
 Project report: https://thomascdnns.notion.site/Report-Final-Algorithmic-project-f6187ac598a2498683973aaf503013b5?pvs=4
