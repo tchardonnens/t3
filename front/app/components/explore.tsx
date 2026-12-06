@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PLACE_TYPES, PlaceType } from "../enums/place-type";
-import { ACCESS, Bounds, boundsOf, dateRange, distance, fetchSite, formatVisitors, googleMaps, hostname, inBounds, inPlace, LABELS, MapSite, openStatus, photo, Place, placesOf, rank } from "../lib/sites";
+import { ACCESS, Bounds, boundsOf, dateRange, distance, formatVisitors, googleMaps, hostname, inBounds, inPlace, LABELS, MapSite, openStatus, photo, Place, placesOf, rank, siteQuery, weekHours } from "../lib/sites";
+import { usePrefetchSite } from "../lib/use-prefetch";
 import { NearbyPlace, SiteEvent } from "../types/sites";
 import Photo from "./photo";
 import { Focus } from "./mapbox";
@@ -23,12 +24,14 @@ type Props = {
 const KIND_LABEL = { city: 'City', department: 'Department', region: 'Region' };
 const REFINE: Record<Refine, string> = { open: 'Open now', unesco: 'UNESCO', wheelchair: 'Step-free' };
 const LIST_SIZE = 60;
+const CHIP = 'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-150 motion-safe:active:scale-95';
 
 export default function Explore({ sites, visible, types, setTypes, refine, setRefine, bounds, selected, setSelected, setFocus }: Props) {
   const [query, setQuery] = useState('');
   const [place, setPlace] = useState<Place | null>(null);
   const [open, setOpen] = useState(false);
   const places = useMemo(() => placesOf(sites), [sites]);
+  const prefetch = usePrefetchSite();
 
   const placeHits = rank(places, query, p => p.name, p => p.count, 5);
   const siteHits = rank(sites, query, s => s.name, s => s.visitors, 6);
@@ -79,7 +82,7 @@ export default function Explore({ sites, visible, types, setTypes, refine, setRe
           />
         </div>
         {open && (placeHits.length > 0 || siteHits.length > 0) && (
-          <div className="absolute inset-x-5 top-11 z-10 overflow-hidden rounded-lg border border-black/10 bg-white py-1 shadow-lg">
+          <div className="absolute inset-x-5 top-11 z-10 origin-top overflow-hidden rounded-lg border border-black/10 bg-white py-1 shadow-lg motion-safe:animate-drop-in">
             {placeHits.map(p => (
               <button key={`${p.kind}:${p.name}`} onMouseDown={e => e.preventDefault()} onClick={() => choosePlace(p)}
                 className="flex w-full items-baseline justify-between px-3 py-1.5 text-left hover:bg-black/[0.04]">
@@ -89,7 +92,7 @@ export default function Explore({ sites, visible, types, setTypes, refine, setRe
             ))}
             {placeHits.length > 0 && siteHits.length > 0 && <div className="my-1 border-t border-black/10" />}
             {siteHits.map(s => (
-              <button key={s.id} onMouseDown={e => e.preventDefault()} onClick={() => chooseSite(s)}
+              <button key={s.id} onMouseDown={e => e.preventDefault()} onClick={() => chooseSite(s)} onMouseEnter={() => prefetch(s)}
                 className="block w-full px-3 py-1.5 text-left hover:bg-black/[0.04]">
                 <span className="block truncate">{s.name}</span>
                 <span className="text-xs text-black/50">{PLACE_TYPES[s.type as PlaceType]?.label} · {s.city}</span>
@@ -105,7 +108,7 @@ export default function Explore({ sites, visible, types, setTypes, refine, setRe
           return (
             <button key={t} aria-pressed={on} title={PLACE_TYPES[t].hint}
               onClick={() => setTypes(on ? (types.length > 1 ? types.filter(x => x !== t) : types) : [...types, t])}
-              className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${on ? 'border-black bg-black text-white' : 'border-black/15 text-black/60 hover:text-black'}`}>
+              className={`${CHIP} ${on ? 'border-black bg-black text-white' : 'border-black/15 text-black/60 hover:border-black/30 hover:text-black'}`}>
               {PLACE_TYPES[t].label}
             </button>
           );
@@ -115,7 +118,7 @@ export default function Explore({ sites, visible, types, setTypes, refine, setRe
           const on = refine.includes(r);
           return (
             <button key={r} aria-pressed={on} onClick={() => setRefine(on ? refine.filter(x => x !== r) : [...refine, r])}
-              className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium ${on ? 'border-primary bg-primary text-white' : 'border-black/15 text-black/60 hover:text-black'}`}>
+              className={`${CHIP} ${on ? 'border-primary bg-primary text-white' : 'border-black/15 text-black/60 hover:border-black/30 hover:text-black'}`}>
               {REFINE[r]}
             </button>
           );
@@ -123,18 +126,20 @@ export default function Explore({ sites, visible, types, setTypes, refine, setRe
       </div>
 
       {selected !== null
-        ? <Detail id={selected} preview={sites.find(s => s.id === selected)} onBack={() => setSelected(null)} />
-        : (
-          <>
+        ? <Detail key={selected} id={selected} preview={sites.find(s => s.id === selected)} onBack={() => setSelected(null)} />
+        : sites.length === 0 ? <ListSkeleton /> : (
+          <div className="motion-safe:animate-fade-in">
             <p className="px-5 pb-1 pt-4 text-xs text-black/50">
-              {sites.length === 0 ? 'Loading…' : `${shown.length.toLocaleString('en')} places ${place ? `in ${place.name}` : 'in this area'}${shown.length > LIST_SIZE ? ', most visited first' : ''}`}
+              {`${shown.length.toLocaleString('en')} places ${place ? `in ${place.name}` : 'in this area'}${shown.length > LIST_SIZE ? ', most visited first' : ''}`}
             </p>
+            {shown.length === 0 && <p className="px-5 py-8 text-center text-black/50">Nothing here with these filters. Zoom out or clear a filter.</p>}
             <ul className="divide-y divide-black/10">
-              {shown.slice(0, LIST_SIZE).map(s => (
-                <li key={s.id}>
-                  <button onClick={() => chooseSite(s)} className="flex w-full items-center gap-3 px-5 py-2.5 text-left hover:bg-black/[0.03]">
+              {shown.slice(0, LIST_SIZE).map((s, i) => (
+                <li key={s.id} className="motion-safe:animate-fade-in" style={{ animationDelay: `${Math.min(i, 12) * 25}ms` }}>
+                  <button onClick={() => chooseSite(s)} onMouseEnter={() => prefetch(s)} onFocus={() => prefetch(s)}
+                    className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-black/[0.03]">
                     <span className="min-w-0 flex-1">
-                      <span className="block font-medium leading-snug">{s.name}</span>
+                      <span className="block font-medium leading-snug transition-colors group-hover:text-primary">{s.name}</span>
                       <span className="text-xs text-black/55">
                         {PLACE_TYPES[s.type as PlaceType]?.label} · {s.city}{s.visitors > 0 && ` · ${formatVisitors(s.visitors)} visitors/yr`}
                         <OpenBadge site={s} />
@@ -145,23 +150,23 @@ export default function Explore({ sites, visible, types, setTypes, refine, setRe
                 </li>
               ))}
             </ul>
-          </>
+          </div>
         )}
     </div>
   );
 }
 
-// Name, place and photo come from the list at once; the description and links follow.
+// Name, place and photo come from the list at once; the rest shows placeholders until it arrives.
 function Detail({ id, preview, onBack }: { id: number, preview?: MapSite, onBack: () => void }) {
-  const { data: site, isError } = useQuery({ queryKey: ['site', id], queryFn: () => fetchSite(id), staleTime: 60 * 60 * 1000 });
+  const { data: site, isError } = useQuery(siteQuery(id));
   const shown = site ?? preview;
   const status = shown && openStatus(shown);
   const labels = (shown?.labels ?? []).filter(l => LABELS[l]);
 
   return (
-    <article className="px-5 pb-6 pt-3">
-      <button onClick={onBack} className="text-xs font-medium text-black/60 hover:text-black">← Back to list</button>
-      {!shown ? <p className="mt-4 text-black/50">{isError ? 'Could not load this place.' : 'Loading…'}</p> : (
+    <article className="px-5 pb-8 pt-3 motion-safe:animate-slide-in">
+      <button onClick={onBack} className="text-xs font-medium text-black/60 transition-colors hover:text-black">← Back to list</button>
+      {!shown ? (isError ? <p className="mt-4 text-black/50">Could not load this place.</p> : <DetailSkeleton />) : (
         <>
           <Photo key={shown.id} src={shown.image} alt={shown.name} credit={site?.image_credit} />
           <p className="mt-4 text-xs font-medium uppercase tracking-wide text-primary">{PLACE_TYPES[shown.type as PlaceType]?.label.replace(/s$/, '')}</p>
@@ -175,37 +180,39 @@ function Detail({ id, preview, onBack }: { id: number, preview?: MapSite, onBack
           )}
           <div className="mt-4 flex flex-wrap gap-2">
             <a href={googleMaps(shown)} target="_blank" rel="noopener noreferrer"
-              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white hover:opacity-90">Open in Google Maps</a>
+              className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white transition hover:opacity-90 motion-safe:active:scale-95">Open in Google Maps</a>
             <a href={`https://www.google.com/maps/dir/?api=1&destination=${shown.lat},${shown.lng}`} target="_blank" rel="noopener noreferrer"
-              className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium hover:border-black/40">Directions</a>
+              className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium transition hover:border-black/40 motion-safe:active:scale-95">Directions</a>
             {site?.website && (
               <a href={site.website} target="_blank" rel="noopener noreferrer"
-                className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium hover:border-black/40">{hostname(site.website)}</a>
+                className="rounded-md border border-black/15 px-3 py-1.5 text-xs font-medium transition hover:border-black/40 motion-safe:animate-fade-in motion-safe:active:scale-95">{hostname(site.website)}</a>
             )}
           </div>
 
-          {(status || site?.station || (shown.access?.length ?? 0) > 0) && (
-            <dl className="mt-5 space-y-2 border-t border-black/10 pt-4 text-[13px]">
-              {status && (
-                <Fact term="Hours">
-                  <span className={status.open ? 'font-medium text-primary' : 'font-medium'}>{status.text}</span>
-                  <span className="block text-xs text-black/50">{shown.hours}</span>
+          {(status || (shown.access?.length ?? 0) > 0 || (site?.station && site.station_km <= 15)) && (
+            <dl className="mt-5 space-y-2.5 border-t border-black/10 pt-4 text-[13px]">
+              {status && <Fact term="Hours"><Hours site={shown} status={status} /></Fact>}
+              {(shown.access?.length ?? 0) > 0 && (
+                <Fact term="Access">
+                  <ul className="space-y-0.5">{shown.access!.map(a => ACCESS[a] && <li key={a}>{ACCESS[a]}</li>)}</ul>
                 </Fact>
               )}
-              {(shown.access?.length ?? 0) > 0 && <Fact term="Access">{shown.access!.map(a => ACCESS[a]).filter(Boolean).join(' · ')}</Fact>}
-              {site?.station && site.station_km <= 15 && <Fact term="Train">{site.station}, {distance(site.station_km)}</Fact>}
+              {site?.station && site.station_km <= 15 && <Fact term="Train">{site.station} <span className="text-black/50">· {distance(site.station_km)}</span></Fact>}
             </dl>
           )}
 
+          {!site && !isError && <TextSkeleton />}
           {site?.summary && (
-            <p className="mt-4 text-[13px] leading-relaxed text-black/80">
-              {site.summary}{' '}
-              <a href={site.wikipedia} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-primary hover:underline">Wikipedia</a>
-            </p>
+            <Section title="About">
+              <Prose text={site.summary} />
+              <a href={site.wikipedia} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs font-medium text-primary hover:underline">From Wikipedia</a>
+            </Section>
           )}
-          {site?.description && (site.summary
-            ? <details className="mt-3 text-[13px]"><summary className="cursor-pointer text-xs font-medium text-black/60 hover:text-black">Ministry of Culture notes (French)</summary><p className="mt-2 leading-relaxed text-black/70">{site.description}</p></details>
-            : <p className="mt-4 text-[13px] leading-relaxed text-black/80">{site.description}</p>)}
+          {site?.description && (
+            <Section title={site.summary ? 'Ministry of Culture notes (French)' : 'About'}>
+              <Prose text={site.description} lines={site.summary ? 3 : 6} />
+            </Section>
+          )}
 
           {(site?.events?.length ?? 0) > 0 && <Events events={site!.events!} />}
           {(site?.nearby?.length ?? 0) > 0 && <Nearby places={site!.nearby!} />}
@@ -224,15 +231,101 @@ function Fact({ term, children }: { term: string, children: React.ReactNode }) {
   );
 }
 
+function Section({ title, children }: { title: string, children: React.ReactNode }) {
+  return (
+    <section className="mt-6 motion-safe:animate-fade-in">
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-black/50">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+// Long text, cut to a few lines with a fade until the reader asks for the rest.
+function Prose({ text, lines = 5 }: { text: string, lines?: number }) {
+  const [open, setOpen] = useState(false);
+  const paragraphs = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
+  const long = text.length > lines * 60;
+  return (
+    <div>
+      <div className={`relative space-y-2.5 text-[14px] leading-[1.65] text-black/75 ${!open && long ? 'overflow-hidden' : ''}`}
+        style={!open && long ? { maxHeight: `${lines * 1.65}em` } : undefined}>
+        {paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+        {!open && long && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white" />}
+      </div>
+      {long && (
+        <button onClick={() => setOpen(!open)} className="mt-1 text-xs font-medium text-black/60 transition-colors hover:text-black">
+          {open ? 'Show less' : 'Read more'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Hours({ site, status }: { site: MapSite, status: { open: boolean, text: string } }) {
+  const [open, setOpen] = useState(false);
+  const week = weekHours(site);
+  return (
+    <div>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1 text-left">
+        <span className={status.open ? 'font-medium text-primary' : 'font-medium'}>{status.text}</span>
+        {week.length > 0 && <span className={`text-black/40 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden>▾</span>}
+      </button>
+      {open && (
+        <ul className="mt-1.5 space-y-0.5 motion-safe:animate-fade-in">
+          {week.map(d => (
+            <li key={d.day} className={`grid grid-cols-[3.5rem_1fr] ${d.today ? 'font-medium' : 'text-black/65'}`}>
+              <span>{d.day}</span><span>{d.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="pt-4" aria-busy aria-label="Loading places">
+      <div className="skeleton mx-5 mb-3 h-3 w-40" />
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 border-t border-black/5 px-5 py-3">
+          <div className="flex-1 space-y-2"><div className="skeleton h-3.5" style={{ width: `${55 + (i * 13) % 35}%` }} /><div className="skeleton h-2.5 w-1/3" /></div>
+          <div className="skeleton h-12 w-12" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="mt-3" aria-busy aria-label="Loading">
+      <div className="skeleton aspect-[16/10] w-full rounded-lg" />
+      <div className="skeleton mt-4 h-3 w-20" />
+      <div className="skeleton mt-2 h-5 w-3/4" />
+      <div className="skeleton mt-2 h-3 w-1/2" />
+      <TextSkeleton />
+    </div>
+  );
+}
+
+function TextSkeleton() {
+  return (
+    <div className="mt-6 space-y-2" aria-hidden>
+      {[100, 96, 92, 60].map((w, i) => <div key={i} className="skeleton h-3" style={{ width: `${w}%` }} />)}
+    </div>
+  );
+}
+
 function Events({ events }: { events: SiteEvent[] }) {
   const [all, setAll] = useState(false);
   return (
-    <section className="mt-6">
+    <section className="mt-6 motion-safe:animate-fade-in">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-black/50">On here</h3>
       <ul className="mt-2 divide-y divide-black/10">
-        {(all ? events : events.slice(0, 4)).map(e => (
-          <li key={e.url}>
-            <a href={e.url} target="_blank" rel="noopener noreferrer" className="block py-2 hover:text-primary">
+        {(all ? events : events.slice(0, 4)).map((e, i) => (
+          <li key={e.url} className="motion-safe:animate-fade-in" style={{ animationDelay: `${Math.max(0, i - 4) * 30}ms` }}>
+            <a href={e.url} target="_blank" rel="noopener noreferrer" className="block py-2 transition-colors hover:text-primary">
               <span className="block font-medium leading-snug">{e.title}</span>
               <span className="text-xs text-black/55">{dateRange(e.start, e.end)}</span>
             </a>
@@ -246,7 +339,7 @@ function Events({ events }: { events: SiteEvent[] }) {
 
 function Nearby({ places }: { places: NearbyPlace[] }) {
   return (
-    <section className="mt-6 grid grid-cols-2 gap-4">
+    <section className="mt-6 grid grid-cols-2 gap-4 motion-safe:animate-fade-in">
       {(['restaurant', 'hotel'] as const).map(kind => {
         const list = places.filter(p => p.kind === kind);
         return list.length > 0 && (
@@ -255,7 +348,7 @@ function Nearby({ places }: { places: NearbyPlace[] }) {
             <ul className="mt-2 space-y-1.5 text-[13px]">
               {list.map(p => (
                 <li key={p.name} className="leading-snug">
-                  {p.website ? <a href={p.website} target="_blank" rel="noopener noreferrer" className="hover:text-primary">{p.name}</a> : p.name}
+                  {p.website ? <a href={p.website} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-primary">{p.name}</a> : p.name}
                   <span className="block text-xs text-black/50">{distance(p.km)}</span>
                 </li>
               ))}

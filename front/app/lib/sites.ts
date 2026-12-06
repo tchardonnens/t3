@@ -25,6 +25,9 @@ export async function fetchSites(): Promise<MapSite[]> {
 
 export const fetchSite = (id: number) => getJSON<Site>(`${API}/sites/${id}`);
 
+// One definition for reading a site and prefetching it, so both share the cache entry.
+export const siteQuery = (id: number) => ({ queryKey: ['site', id], queryFn: () => fetchSite(id), staleTime: 60 * 60 * 1000 });
+
 export async function fetchLocations(q: string): Promise<string[]> {
   const { locations } = await getJSON<{ locations: string[] | null }>(`${API}/locations?q=${encodeURIComponent(q)}`);
   return locations ?? [];
@@ -149,10 +152,22 @@ export function openStatus(s: Pick<Site, 'hours' | 'lat' | 'lng'>, at = new Date
   return { open, text: open ? `Open now${when && ` · closes ${when}`}` : `Closed${when && ` · opens ${when}`}` };
 }
 
-export const distance = (km: number) => km < 1 ? `${Math.round(km * 1000 / 10) * 10} m` : `${km.toFixed(1)} km`;
+export const distance = (km: number) => km < 0.05 ? 'under 50 m' : km < 1 ? `${Math.round(km * 1000 / 10) * 10} m` : `${km.toFixed(1)} km`;
 
 export function dateRange(start: string, end: string) {
   const fmt = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   const a = new Date(start), b = new Date(end);
   return a.toDateString() === b.toDateString() ? `${fmt(a)}, ${time(a)}` : `${fmt(a)} – ${fmt(b)}`;
+}
+
+// The next seven days, today first: "10:00–12:30, 14:00–18:00" or "Closed".
+export function weekHours(s: Pick<Site, 'hours' | 'lat' | 'lng'>, from = new Date()) {
+  const oh = hoursOf(s);
+  if (!oh) return [];
+  return Array.from({ length: 7 }, (_, i) => {
+    const start = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
+    const spans = oh.getOpenIntervals(start, end).map(([a, b]) => `${time(a)}–${b >= end ? '24:00' : time(b)}`);
+    return { day: i === 0 ? 'Today' : day(start), today: i === 0, text: spans.join(', ') || 'Closed' };
+  });
 }

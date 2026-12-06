@@ -48,3 +48,17 @@ func TestMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestTidySummary(t *testing.T) {
+	cases := map[string]string{
+		"The Musée d'Orsay (UK: MEW-zay dor-SAY, US: mew-ZAY -, French: [myze dɔʁsɛ]; English: Orsay Museum) is a museum in Paris.": "The Musée d'Orsay is a museum in Paris.",
+		"The Louvre Palace (French: Palais du Louvre, [palɛ dy luvʁ]), often referred to simply as the Louvre, is a palace.":        "The Louvre Palace, often referred to simply as the Louvre, is a palace.",
+		"Fort Boyard (1801–1857) is a fort.": "Fort Boyard (1801–1857) is a fort.",
+		"A church. Built (in part) later.":   "A church. Built (in part) later.",
+	}
+	for in, want := range cases {
+		if got := tidySummary(in); got != want {
+			t.Errorf("tidySummary(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

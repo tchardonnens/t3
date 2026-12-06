@@ -83,7 +83,7 @@ export default function Planner({ onShow }: { onShow: (stops: Site[], selected: 
         </form>
 
         {plan ? (
-          <section className="flex-1">
+          <section key={`${plan.Location}-${day}`} className="flex-1 motion-safe:animate-fade-in">
             <div className="px-5 pt-4">
               <h2 className="text-base font-semibold">{plan.Location}</h2>
               <p className="text-black/60">
@@ -118,7 +118,8 @@ export default function Planner({ onShow }: { onShow: (stops: Site[], selected: 
 function SiteItem({ site, index, active, onSelect }: { site: Site, index: number, active: boolean, onSelect: () => void }) {
   const place = [site.address, site.city].filter(Boolean).join(', ');
   return (
-    <li onClick={onSelect} className={`flex cursor-pointer gap-3 px-5 py-4 transition-colors ${active ? 'bg-black/[0.03]' : 'hover:bg-black/[0.02]'}`}>
+    <li onClick={onSelect} style={{ animationDelay: `${index * 40}ms` }}
+      className={`flex cursor-pointer gap-3 px-5 py-4 transition-colors motion-safe:animate-fade-in ${active ? 'bg-black/[0.03]' : 'hover:bg-black/[0.02]'}`}>
       <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${active ? 'bg-primary text-white' : 'bg-black text-white'}`}>
         {index + 1}
       </span>
@@ -137,8 +138,8 @@ function SiteItem({ site, index, active, onSelect }: { site: Site, index: number
               onError={e => { e.currentTarget.hidden = true; }} />
           )}
         </div>
-        {site.description && (
-          <p className={`mt-2 text-[13px] leading-relaxed text-black/75 ${active ? '' : 'line-clamp-2'}`}>{site.description}</p>
+        {(site.summary || site.description) && (
+          <p className={`mt-2 max-w-prose text-[13px] leading-[1.6] text-black/70 ${active ? '' : 'line-clamp-2'}`}>{site.summary || site.description}</p>
         )}
         <p className="mt-1.5 flex gap-3 text-xs font-medium">
           <a href={googleMaps(site)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}
