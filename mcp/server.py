@@ -20,16 +20,21 @@ PORT = int(os.getenv("MCP_PORT", "8000"))
 
 MAP_VIEW_URI = "ui://trip-planner/map"
 TEMPLATE_DIR = Path(__file__).parent
-FIELDS = ("id", "name", "type", "lat", "lng", "city", "department", "region", "visitors", "image")
+FIELDS = ("id", "name", "type", "lat", "lng", "city", "department", "region", "visitors", "image", "hours", "labels", "access")
 
 SiteType = Literal["museum", "monument", "garden", "illustrium"]
+Label = Literal[
+    "unesco", "musee-de-france", "monument-historique", "monument-national",
+    "jardin-remarquable", "maison-des-illustres", "architecture-contemporaine",
+]
 
 mcp = FastMCP(
     "t3",
     instructions=(
         "T3 knows the 6,600+ cultural sites the French Ministry of Culture lists: museums, historic monuments, "
         "remarkable gardens and 'Maisons des illustres' (houses of famous people), with yearly visitor counts for museums. "
-        "Use search_sites to find places, get_site for a description and website, and plan_trip for a day-by-day itinerary."
+        "Use search_sites to find places, get_site for a description, opening hours (OpenStreetMap syntax), accessibility, "
+        "the nearest train station, upcoming events and nearby restaurants and hotels, and plan_trip for a day-by-day itinerary."
     ),
 )
 client = httpx.AsyncClient(base_url=BACKEND_URL, timeout=30.0)
@@ -59,13 +64,17 @@ async def search_sites(
     query: Annotated[str, Field(description="Words in the site's name, e.g. 'louvre', 'château'. Empty matches every site.")] = "",
     place: Annotated[str, Field(description="City, department or region, e.g. 'Lyon', 'Gironde', 'Bretagne'. Empty means all of France.")] = "",
     type: Annotated[SiteType | None, Field(description="Only this kind of site.")] = None,
+    label: Annotated[Label | None, Field(description="Only sites with this label, e.g. 'unesco' for World Heritage.")] = None,
+    step_free: Annotated[bool, Field(description="Only sites with a step-free entrance.")] = False,
     limit: Annotated[int, Field(ge=1, le=100)] = 20,
 ) -> dict:
-    """Find French cultural sites by name, place and type, most visited first."""
+    """Find French cultural sites by name, place, type and label, most visited first."""
     words, where = fold(query).split(), fold(place).strip()
     hits = [
         s for s in await all_sites()
         if (not type or s["type"] == type)
+        and (not label or label in (s["labels"] or []))
+        and (not step_free or "wheelchair" in (s["access"] or []))
         and (not where or where in (fold(s["city"]), fold(s["department"]), fold(s["region"])))
         and all(w in fold(s["name"]) for w in words)
     ]
@@ -74,7 +83,8 @@ async def search_sites(
 
 @mcp.tool(annotations={"readOnlyHint": True})
 async def get_site(id: Annotated[int, Field(description="Site id from search_sites or plan_trip.")]) -> dict:
-    """Full details of one site: address, description, website, photo and yearly visitors."""
+    """Everything about one site: address, descriptions, Wikipedia summary, website, photo, yearly visitors, labels,
+    opening hours, accessibility, nearest train station, upcoming events, and the closest restaurants and hotels."""
     resp = await client.get(f"/api/v1/sites/{id}")
     if resp.status_code == 404:
         raise ToolError(f"No site with id {id}")

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -22,16 +23,16 @@ func main() {
 	//data.LoadSites()
 
 	// Every site in a compact form, for the map to cluster and filter in the browser:
-	// [id, name, type, lat, lng, city, department, region, visitors, image].
+	// [id, name, type, lat, lng, city, department, region, visitors, image, hours, labels, access].
 	r.GET("/api/v1/sites", func(c *gin.Context) {
 		var sites []models.Site
-		if err := models.DB.Select("id, name, type, lat, lng, city, department, region, visitors, image").Order("visitors DESC, id").Find(&sites).Error; err != nil {
+		if err := models.DB.Select("id, name, type, lat, lng, city, department, region, visitors, image, hours, labels, access").Order("visitors DESC, id").Find(&sites).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"message": "Internal Server Error"})
 			return
 		}
 		rows := make([][]any, len(sites))
 		for i, s := range sites {
-			rows[i] = []any{s.Id, s.Name, s.Type, s.Lat, s.Lng, s.City, s.Department, s.Region, s.Visitors, s.Image}
+			rows[i] = []any{s.Id, s.Name, s.Type, s.Lat, s.Lng, s.City, s.Department, s.Region, s.Visitors, s.Image, s.Hours, s.Labels, s.Access}
 		}
 		c.Header("Cache-Control", "public, max-age=3600")
 		c.JSON(http.StatusOK, gin.H{"sites": rows})
@@ -39,7 +40,11 @@ func main() {
 
 	r.GET("/api/v1/sites/:id", func(c *gin.Context) {
 		var site models.Site
-		if err := models.DB.First(&site, c.Param("id")).Error; err != nil {
+		err := models.DB.
+			Preload("Events", func(db *gorm.DB) *gorm.DB { return db.Order("start").Limit(200) }).
+			Preload("Nearby", func(db *gorm.DB) *gorm.DB { return db.Order("km") }).
+			First(&site, c.Param("id")).Error
+		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"message": "Site not found"})
 			return
 		}

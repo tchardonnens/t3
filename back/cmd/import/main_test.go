@@ -3,6 +3,8 @@ package main
 import (
 	"slices"
 	"testing"
+
+	"t3/m/v2/models"
 )
 
 func TestList(t *testing.T) {
@@ -23,5 +25,26 @@ func TestText(t *testing.T) {
 	got := text([]string{`<p>Phare d&rsquo,Eckmühl.&nbsp,L’ancien <b>phare</b></p>`, `<p>suite , fin</p>`})
 	if want := "Phare d’Eckmühl. L’ancien phare suite, fin"; got != want {
 		t.Errorf("text = %q, want %q", got, want)
+	}
+}
+
+func TestMatch(t *testing.T) {
+	ix := newIndex([]models.Site{
+		{Name: "Cathédrale Notre-Dame de Reims", City: "Reims", Lat: 49.2536, Lng: 4.0341},
+		{Name: "Conservatoire à rayonnement régional de Reims", City: "Reims", Lat: 49.2540, Lng: 4.0345},
+	})
+	cases := []struct {
+		name string
+		want int
+	}{
+		{"Cathédrale de Reims", -1}, // only generic and town words left
+		{"Notre-Dame cathedral, Reims", -1},
+		{"Conservatoire de Reims", 1},
+		{"Atelier - Reims", -1},
+	}
+	for _, c := range cases {
+		if got := ix.match(c.name, "Reims", 49.2537, 4.0342); got != c.want {
+			t.Errorf("match(%q) = %d, want %d", c.name, got, c.want)
+		}
 	}
 }

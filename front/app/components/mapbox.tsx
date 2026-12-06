@@ -11,7 +11,6 @@ export type Focus = { bounds: Bounds } | { center: [number, number] } | { france
 type Props = {
   mode: 'explore' | 'plan';
   sites: MapSite[];
-  types: string[];
   selected: number | null;
   onSelect: (id: number) => void;
   onBounds: (b: Bounds) => void;
@@ -32,19 +31,19 @@ function spanKm(points: Site[]) {
   return Math.hypot(dLat, dLng) * 111;
 }
 
-export default function MapView({ mode, sites, types, selected, onSelect, onBounds, focus, trip, tripSelected }: Props) {
+export default function MapView({ mode, sites, selected, onSelect, onBounds, focus, trip, tripSelected }: Props) {
   const mapRef = useRef<MapRef>(null);
   const [cursor, setCursor] = useState('');
   const profile = trip.length > 1 && spanKm(trip) >= 5 ? 'driving' : 'walking';
 
   const geojson = useMemo(() => ({
     type: 'FeatureCollection' as const,
-    features: sites.filter(s => types.includes(s.type)).map(s => ({
+    features: sites.map(s => ({
       type: 'Feature' as const,
       geometry: { type: 'Point' as const, coordinates: [s.lng, s.lat] },
       properties: { id: s.id, name: s.name },
     })),
-  }), [sites, types]);
+  }), [sites]);
   const selectedSite = sites.find(s => s.id === selected);
 
   const reportBounds = () => {

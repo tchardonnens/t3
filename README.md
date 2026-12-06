@@ -31,9 +31,18 @@ The server needs no account or key. To run it locally: `cd mcp && uv run server.
 ## Data
 
 `back/cmd/import` rebuilds the sites from open data:
-- the Ministry of Culture's [Base des lieux culturels ouverts](https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts), updated daily, for places, descriptions and photos;
-- [Fréquentation des musées de France](https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1) for yearly museum visitors;
-- Wikidata, for a Wikimedia Commons photo of sites the ministry has no photo for (matched on Mérimée and Muséofile ids).
+- the Ministry of Culture's [Base des lieux culturels ouverts](https://www.data.gouv.fr/datasets/base-des-lieux-culturels-ouverts), updated daily, for places, labels, descriptions and photos;
+- [Fréquentation des musées de France](https://www.data.gouv.fr/datasets/frequentation-des-musees-de-france-1) and [Fréquentation des monuments nationaux](https://www.data.gouv.fr/datasets/frequentation-des-monuments-nationaux) for yearly visitors.
+
+It then adds, from other sources:
+- Wikidata, through the [QLever](https://qlever.cs.uni-freiburg.de) endpoint: a photo, the Wikipedia article and UNESCO World Heritage status, matched on Mérimée and Muséofile ids. The article's intro comes from the Wikipedia API, in English when there is an English article.
+- OpenStreetMap, also through QLever: opening hours and wheelchair access, matched on Mérimée, Muséofile and Wikidata ids.
+- [acceslibre](https://www.data.gouv.fr/datasets/accessibilite-des-etablissements-recevant-du-public-erp-pour-les-personnes-en-situation-de-handicap): step-free entrance, accessible toilets, disabled parking, hearing loop and audio description.
+- [SNCF stations](https://www.data.gouv.fr/datasets/gares-de-voyageurs-1): the nearest station.
+- [OpenAgenda](https://public.opendatasoft.com/explore/dataset/evenements-publics-openagenda/): events in the next two months.
+- [DATAtourisme](https://www.data.gouv.fr/datasets/datatourisme-la-plateforme-nationale-des-donnees-touristiques): the five closest restaurants and hotels within 1 km.
+
+acceslibre, OpenAgenda and the monument visitor counts have no shared id with the ministry's data. They are matched to the closest site within 200 m (or in the same commune, for visitors) whose name shares a distinctive word, ignoring generic words such as "musée" and the town's name. If one of these sources fails, the import logs it and goes on without it.
 
 It builds `t3.db.new`, then swaps every row of `t3.db` in one transaction, so the running API serves the new data without a restart. It refuses the swap if the new data has under 90% of the current sites.
 
