@@ -105,7 +105,7 @@ export default function MapView({ mode, sites, selected, onSelect, onBounds, foc
     let frame = 0;
     const start = performance.now();
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / 1200);
+      const t = Math.min(1, Math.max(0, now - start) / 1200); // the first frame can be stamped before `start`
       if (map.getLayer('route')) map.setPaintProperty('route', 'line-trim-offset', [1 - (1 - t) ** 3, 1]);
       if (t < 1) frame = requestAnimationFrame(step);
     };
