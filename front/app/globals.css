@@ -5,3 +5,18 @@
 body {
   @apply bg-white text-black antialiased text-sm leading-relaxed;
 }
+
+@layer components {
+  .skeleton {
+    @apply rounded bg-[length:200%_100%] motion-safe:animate-shimmer;
+    background-image: linear-gradient(90deg, rgb(0 0 0 / .05) 0%, rgb(0 0 0 / .09) 50%, rgb(0 0 0 / .05) 100%);
+  }
+}
+
+/* The map's hover card. */
+.mapboxgl-popup.peek .mapboxgl-popup-content {
+  @apply rounded-lg p-0 shadow-lg;
+}
+.mapboxgl-popup.peek .mapboxgl-popup-tip {
+  display: none;
+}

@@ -242,7 +242,7 @@ func summaries(entries []*wikiEntry) {
 				break
 			}
 			for _, e := range batch {
-				e.summary = got[strings.ReplaceAll(e.title, "_", " ")]
+				e.summary = tidySummary(got[strings.ReplaceAll(e.title, "_", " ")])
 			}
 		}
 	}
@@ -560,4 +560,30 @@ func add(list []string, v string) []string {
 		return list
 	}
 	return append(list, v)
+}
+
+// tidySummary drops the pronunciation and translation notes that open many articles:
+// "The Musée d'Orsay (UK: MEW-zay dor-SAY, …; French: [myze dɔʁsɛ]) is a museum" becomes "The Musée d'Orsay is a museum".
+func tidySummary(s string) string {
+	open := strings.Index(s, " (")
+	if open < 0 || open > strings.Index(s+". ", ". ") {
+		return s
+	}
+	depth := 0
+	for i := open + 1; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				note := s[open:i]
+				if strings.ContainsAny(note, "[;:") || strings.Contains(note, "French") {
+					return s[:open] + s[i+1:]
+				}
+				return s
+			}
+		}
+	}
+	return s
 }
